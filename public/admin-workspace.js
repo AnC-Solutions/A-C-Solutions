@@ -1,4 +1,4 @@
-(function () {
+﻿(function () {
   'use strict';
 
   const $ = (selector) => document.querySelector(selector);
@@ -74,6 +74,7 @@
     if (tabName === 'leaves') loadLeaves();
     if (tabName === 'chat') loadMessages();
     if (tabName === 'holidays') loadHolidays();
+    if (tabName === 'attendance-reports') loadAttendanceReports();
   };
 
   function activateInitialTab() {
@@ -89,13 +90,13 @@
     rows.innerHTML = employees.length
       ? employees.map((e) => `
           <tr>
-            <td><div class="person-cell"><div>${e.profileImageUrl?`<img class="person-avatar" src="${esc(e.profileImageUrl)}?v=${Date.now()}" alt="">`:'<div class="person-avatar placeholder">👤</div>'}</div><div><a class="link-button" href="/api/workspace-admin/employees/${encodeURIComponent(e.id)}/details" data-action="view-employee" data-id="${esc(e.id)}"><strong>${esc(e.name)}</strong></a><br><small>${esc(e.username)}</small></div></div></td>
-            <td>${esc(e.employeeId || '—')}</td>
-            <td>${esc(e.department || '—')}</td>
+            <td><div class="person-cell"><div>${e.profileImageUrl?`<img class="person-avatar" src="${esc(e.profileImageUrl)}?v=${Date.now()}" alt="">`:'<div class="person-avatar placeholder">ðŸ‘¤</div>'}</div><div><a class="link-button" href="/api/workspace-admin/employees/${encodeURIComponent(e.id)}/details" data-action="view-employee" data-id="${esc(e.id)}"><strong>${esc(e.name)}</strong></a><br><small>${esc(e.username)}</small></div></div></td>
+            <td>${esc(e.employeeId || 'â€”')}</td>
+            <td>${esc(e.department || 'â€”')}</td>
             <td>${e.employeeType==='intern'?'Intern':e.employeeType==='wfh'?'WFH Employee':'Normal Employee'}</td>
             <td><span class="badge ${e.isActive ? 'green' : 'red'}">${e.isActive ? 'Active' : 'Inactive'}</span></td>
-            <td><strong>${e.attendanceTotal ? `${Number(e.attendancePercentage || 0).toFixed(1)}%` : '—'}</strong><br><small>${e.attendanceAttended || 0}/${e.attendanceTotal || 0} counted days</small></td>
-            <td>${e.attendanceScheduleEnabled !== false ? `<strong>${esc(e.checkInTime || '09:00')} – ${esc(e.checkOutTime || '18:00')}</strong><br><small>${Number(e.graceMinutes ?? 10)} min grace</small>` : '<strong>No fixed time</strong><br><small>Check in/out anytime</small>'}</td>
+            <td><strong>${e.attendanceTotal ? `${Number(e.attendancePercentage || 0).toFixed(1)}%` : 'â€”'}</strong><br><small>${e.attendanceAttended || 0}/${e.attendanceTotal || 0} counted days</small></td>
+            <td>${e.attendanceScheduleEnabled !== false ? `<strong>${esc(e.checkInTime || '09:00')} â€“ ${esc(e.checkOutTime || '18:00')}</strong><br><small>${Number(e.graceMinutes ?? 10)} min grace</small>` : '<strong>No fixed time</strong><br><small>Check in/out anytime</small>'}</td>
             <td><strong>${e.allowMultipleCheckIns ? `Up to ${Number(e.maxCheckInsPerDay || 1)} check-in sessions/day` : '1 session/day'}</strong><br><small>${e.allowMultipleCheckIns ? 'Multiple check-in/check-out sessions enabled' : 'Multiple check-in sessions disabled'}</small></td>
             <td><div class="actions"><button type="button" class="btn btn-light" data-action="edit-employee" data-id="${esc(e.id)}">Edit</button><button type="button" class="btn btn-red" data-action="delete-employee" data-id="${esc(e.id)}">Delete</button></div></td>
           </tr>`).join('')
@@ -108,7 +109,7 @@
     let modal=document.getElementById('adminImageViewer');
     if(!modal){
       modal=document.createElement('div');modal.id='adminImageViewer';modal.className='employee-image-viewer';
-      modal.innerHTML='<div class="employee-image-viewer-backdrop"></div><div class="employee-image-viewer-dialog" role="dialog" aria-modal="true" aria-label="Expanded employee profile picture"><button type="button" class="employee-image-viewer-close" aria-label="Close">×</button><img class="employee-image-viewer-image" alt=""></div>';
+      modal.innerHTML='<div class="employee-image-viewer-backdrop"></div><div class="employee-image-viewer-dialog" role="dialog" aria-modal="true" aria-label="Expanded employee profile picture"><button type="button" class="employee-image-viewer-close" aria-label="Close">Ã—</button><img class="employee-image-viewer-image" alt=""></div>';
       document.body.appendChild(modal);
       const close=()=>{modal.classList.remove('is-open');document.body.classList.remove('employee-image-viewer-open');};
       modal.querySelector('.employee-image-viewer-backdrop').addEventListener('click',close);modal.querySelector('.employee-image-viewer-close').addEventListener('click',close);modal._close=close;
@@ -119,11 +120,11 @@
   function durationTextClient(seconds) { const n=Math.max(0,Number(seconds||0)); return `${Math.floor(n/3600)}h ${String(Math.floor((n%3600)/60)).padStart(2,'0')}m`; }
   function renderEmployeeDetail(data) {
     const e=data.employee||{}; const rows=data.attendance||[]; const perf=data.performance||[]; const leaves=data.leaves||[];
-    const attRows=rows.length?rows.map(a=>{const secs=(a.sessions||[]).reduce((sum,x)=>sum+Number(x.durationSeconds||0),0);return `<tr><td>${esc(a.date)}</td><td>${esc(a.status)}</td><td>${(a.sessions||[]).map((x,i)=>`S${i+1}: ${x.checkIn?new Date(x.checkIn).toLocaleString('en-IN'):''} → ${x.checkOut?new Date(x.checkOut).toLocaleString('en-IN'):'Active'}`).join('<br>')||'—'}</td><td>${esc(durationTextClient(secs))}</td><td>${esc(a.note||'')}</td></tr>`}).join(''):'<tr><td colspan="5">No attendance records.</td></tr>';
-    const perfRows=perf.length?perf.map(x=>`<tr><td>${x.reviewDate?esc(new Date(x.reviewDate).toLocaleDateString('en-IN')):'—'}</td><td>${esc(x.overallScore??'')}</td><td>${esc(x.attendanceScore??'')}</td><td>${esc(x.workQuality??'')}</td><td>${esc(x.punctuality??'')}</td><td>${esc(x.remarks||'')}</td></tr>`).join(''):'<tr><td colspan="6">No performance reviews.</td></tr>';
-    const leaveRows=leaves.length?leaves.map(x=>`<tr><td>${x.fromDate?esc(new Date(x.fromDate).toLocaleDateString('en-IN')):'—'} – ${x.toDate?esc(new Date(x.toDate).toLocaleDateString('en-IN')):'—'}</td><td>${esc(x.type||'')}</td><td>${esc(x.status||'')}</td><td>${esc(x.reason||'')}</td></tr>`).join(''):'<tr><td colspan="4">No leave records.</td></tr>';
+    const attRows=rows.length?rows.map(a=>{const secs=(a.sessions||[]).reduce((sum,x)=>sum+Number(x.durationSeconds||0),0);return `<tr><td>${esc(a.date)}</td><td>${esc(a.status)}</td><td>${(a.sessions||[]).map((x,i)=>`S${i+1}: ${x.checkIn?new Date(x.checkIn).toLocaleString('en-IN'):''} â†’ ${x.checkOut?new Date(x.checkOut).toLocaleString('en-IN'):'Active'}`).join('<br>')||'â€”'}</td><td>${esc(durationTextClient(secs))}</td><td>${esc(a.note||'')}</td></tr>`}).join(''):'<tr><td colspan="5">No attendance records.</td></tr>';
+    const perfRows=perf.length?perf.map(x=>`<tr><td>${x.reviewDate?esc(new Date(x.reviewDate).toLocaleDateString('en-IN')):'â€”'}</td><td>${esc(x.overallScore??'')}</td><td>${esc(x.attendanceScore??'')}</td><td>${esc(x.workQuality??'')}</td><td>${esc(x.punctuality??'')}</td><td>${esc(x.remarks||'')}</td></tr>`).join(''):'<tr><td colspan="6">No performance reviews.</td></tr>';
+    const leaveRows=leaves.length?leaves.map(x=>`<tr><td>${x.fromDate?esc(new Date(x.fromDate).toLocaleDateString('en-IN')):'â€”'} â€“ ${x.toDate?esc(new Date(x.toDate).toLocaleDateString('en-IN')):'â€”'}</td><td>${esc(x.type||'')}</td><td>${esc(x.status||'')}</td><td>${esc(x.reason||'')}</td></tr>`).join(''):'<tr><td colspan="4">No leave records.</td></tr>';
     $('#detailTitle').textContent=e.name||'Employee';
-    $('#employeeDetailBody').innerHTML=`<div class="detail-profile">${e.profileImageUrl?`<img class="js-admin-image-zoom" src="${esc(e.profileImageUrl)}?v=${Date.now()}" alt="${esc(e.name||'Employee')}" data-image-src="${esc(e.profileImageUrl)}" data-image-alt="${esc(e.name||'Employee')}">`:'<div class="person-avatar placeholder" style="width:110px;height:110px;font-size:42px">👤</div>'}<div><h3 style="margin:0 0 8px">${esc(e.name||'Employee')}</h3><div class="photo-actions"><button type="button" class="btn btn-blue" data-action="update-photo" data-id="${esc(e.id)}">${e.profileImageUrl?'Update Picture':'Add Picture'}</button><span class="muted">Only administrators can change this picture.</span></div></div></div><div class="detail-grid"><div class="detail-item"><small>Employee ID</small>${esc(e.employeeId||'—')}</div><div class="detail-item"><small>Category</small>${e.employeeType==='intern'?'Intern':e.employeeType==='wfh'?'WFH Employee':'Normal Employee'}</div><div class="detail-item"><small>Email</small>${esc(e.email||'—')}</div><div class="detail-item"><small>Phone</small>${esc(e.phone||'—')}</div><div class="detail-item"><small>Department</small>${esc(e.department||'—')}</div><div class="detail-item"><small>Designation</small>${esc(e.designation||'—')}</div><div class="detail-item"><small>Attendance</small>${esc(e.attendancePercentage??0)}% (${esc(e.attendanceAttended??0)}/${esc(e.attendanceTotal??0)})</div><div class="detail-item"><small>Required Daily Hours</small>${esc(e.requiredDailyHours??9)}h</div><div class="detail-item"><small>Schedule</small>${e.attendanceScheduleEnabled!==false?`${esc(e.checkInTime||'09:00')} – ${esc(e.checkOutTime||'18:00')} (${esc(e.graceMinutes??10)} min grace)`:'Flexible / No fixed time'}</div><div class="detail-item"><small>Multiple Sessions</small>${e.allowMultipleCheckIns?`Yes — up to ${esc(e.maxCheckInsPerDay||1)}/day`:'No'}</div><div class="detail-item"><small>Status</small>${e.isActive?'Active':'Inactive'}</div></div><div class="detail-section"><h3>Attendance & Working Duration</h3><div class="detail-table"><table class="table"><thead><tr><th>Date</th><th>Status</th><th>Sessions</th><th>Total</th><th>Note</th></tr></thead><tbody>${attRows}</tbody></table></div></div><div class="detail-section"><h3>Performance</h3><div class="detail-table"><table class="table"><thead><tr><th>Date</th><th>Overall</th><th>Attendance</th><th>Quality</th><th>Punctuality</th><th>Remarks</th></tr></thead><tbody>${perfRows}</tbody></table></div></div><div class="detail-section"><h3>Leave History</h3><div class="detail-table"><table class="table"><thead><tr><th>Dates</th><th>Type</th><th>Status</th><th>Reason</th></tr></thead><tbody>${leaveRows}</tbody></table></div></div>`;
+    $('#employeeDetailBody').innerHTML=`<div class="detail-profile">${e.profileImageUrl?`<img class="js-admin-image-zoom" src="${esc(e.profileImageUrl)}?v=${Date.now()}" alt="${esc(e.name||'Employee')}" data-image-src="${esc(e.profileImageUrl)}" data-image-alt="${esc(e.name||'Employee')}">`:'<div class="person-avatar placeholder" style="width:110px;height:110px;font-size:42px">ðŸ‘¤</div>'}<div><h3 style="margin:0 0 8px">${esc(e.name||'Employee')}</h3><div class="photo-actions"><button type="button" class="btn btn-blue" data-action="update-photo" data-id="${esc(e.id)}">${e.profileImageUrl?'Update Picture':'Add Picture'}</button><span class="muted">Only administrators can change this picture.</span></div></div></div><div class="detail-grid"><div class="detail-item"><small>Employee ID</small>${esc(e.employeeId||'â€”')}</div><div class="detail-item"><small>Category</small>${e.employeeType==='intern'?'Intern':e.employeeType==='wfh'?'WFH Employee':'Normal Employee'}</div><div class="detail-item"><small>Email</small>${esc(e.email||'â€”')}</div><div class="detail-item"><small>Phone</small>${esc(e.phone||'â€”')}</div><div class="detail-item"><small>Department</small>${esc(e.department||'â€”')}</div><div class="detail-item"><small>Designation</small>${esc(e.designation||'â€”')}</div><div class="detail-item"><small>Attendance</small>${esc(e.attendancePercentage??0)}% (${esc(e.attendanceAttended??0)}/${esc(e.attendanceTotal??0)})</div><div class="detail-item"><small>Required Daily Hours</small>${esc(e.requiredDailyHours??9)}h</div><div class="detail-item"><small>Schedule</small>${e.attendanceScheduleEnabled!==false?`${esc(e.checkInTime||'09:00')} â€“ ${esc(e.checkOutTime||'18:00')} (${esc(e.graceMinutes??10)} min grace)`:'Flexible / No fixed time'}</div><div class="detail-item"><small>Multiple Sessions</small>${e.allowMultipleCheckIns?`Yes â€” up to ${esc(e.maxCheckInsPerDay||1)}/day`:'No'}</div><div class="detail-item"><small>Status</small>${e.isActive?'Active':'Inactive'}</div></div><div class="detail-section"><h3>Attendance & Working Duration</h3><div class="detail-table"><table class="table"><thead><tr><th>Date</th><th>Status</th><th>Sessions</th><th>Total</th><th>Note</th></tr></thead><tbody>${attRows}</tbody></table></div></div><div class="detail-section"><h3>Performance</h3><div class="detail-table"><table class="table"><thead><tr><th>Date</th><th>Overall</th><th>Attendance</th><th>Quality</th><th>Punctuality</th><th>Remarks</th></tr></thead><tbody>${perfRows}</tbody></table></div></div><div class="detail-section"><h3>Leave History</h3><div class="detail-table"><table class="table"><thead><tr><th>Dates</th><th>Type</th><th>Status</th><th>Reason</th></tr></thead><tbody>${leaveRows}</tbody></table></div></div>`;
     $('#employeeDetailModal').removeAttribute('hidden');
   }
   async function compressAdminPhoto(file){if(!file)return file;const maxBytes=2*1024*1024;if(file.size<=maxBytes)return file;const bitmap=await createImageBitmap(file);const maxSide=1600;const scale=Math.min(1,maxSide/Math.max(bitmap.width,bitmap.height));const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();const blob=await new Promise(r=>canvas.toBlob(r,'image/jpeg',0.82));if(!blob||blob.size>maxBytes)throw new Error('Please choose a smaller profile picture (maximum 2 MB after compression).');return new File([blob],'profile.jpg',{type:'image/jpeg'});} 
@@ -172,14 +173,14 @@
           <tr>
             <td><strong>${esc(c.companyName)}</strong></td>
             <td>${esc(c.contactPerson)}<br>${esc(c.phone || c.email || '')}</td>
-            <td>${esc(c.service || '—')}</td>
-            <td>${(c.assignedEmployees || []).map((e) => esc(e.name)).join(', ') || '—'}</td>
+            <td>${esc(c.service || 'â€”')}</td>
+            <td>${(c.assignedEmployees || []).map((e) => esc(e.name)).join(', ') || 'â€”'}</td>
             <td><div class="actions"><button type="button" class="btn btn-light" data-action="edit-client" data-id="${esc(c._id)}">Edit</button><button type="button" class="btn btn-red" data-action="delete-client" data-id="${esc(c._id)}">Delete</button></div></td>
           </tr>`).join('')
       : '<tr><td colspan="5">No clients yet.</td></tr>';
   }
 
-  function renderInterns(){const rows=$('#internRows');if(!rows)return;const list=employees.filter(e=>e.employeeType==='intern');rows.innerHTML=list.length?list.map(e=>`<tr><td><div class="person-cell"><div>${e.profileImageUrl?`<img class="person-avatar" src="${esc(e.profileImageUrl)}?v=${Date.now()}" alt="">`:'<div class="person-avatar placeholder">👤</div>'}</div><div><a class="link-button" href="/api/workspace-admin/employees/${encodeURIComponent(e.id)}/details" data-action="view-employee" data-id="${esc(e.id)}"><strong>${esc(e.name)}</strong></a><br><small>${esc(e.username)}</small></div></div></td><td>${esc(e.employeeId||'—')}</td><td>${esc(e.department||'—')}</td><td><span class="badge ${e.isActive?'green':'red'}">${e.isActive?'Active':'Inactive'}</span></td><td>${e.attendanceScheduleEnabled!==false?`${esc(e.checkInTime||'09:00')} – ${esc(e.checkOutTime||'18:00')}<br><small>${Number(e.graceMinutes??10)} min grace</small>`:'No fixed time'}</td><td>${e.allowMultipleCheckIns?`Up to ${Number(e.maxCheckInsPerDay||1)}`:'1 session'}</td><td><div class="actions"><button type="button" class="btn btn-light" data-action="view-employee" data-id="${esc(e.id)}">View</button><button type="button" class="btn btn-light" data-action="edit-intern" data-id="${esc(e.id)}">Edit</button><button type="button" class="btn btn-red" data-action="delete-intern" data-id="${esc(e.id)}">Delete</button></div></td></tr>`).join(''):'<tr><td colspan="7">No interns yet.</td></tr>';}
+  function renderInterns(){const rows=$('#internRows');if(!rows)return;const list=employees.filter(e=>e.employeeType==='intern');rows.innerHTML=list.length?list.map(e=>`<tr><td><div class="person-cell"><div>${e.profileImageUrl?`<img class="person-avatar" src="${esc(e.profileImageUrl)}?v=${Date.now()}" alt="">`:'<div class="person-avatar placeholder">ðŸ‘¤</div>'}</div><div><a class="link-button" href="/api/workspace-admin/employees/${encodeURIComponent(e.id)}/details" data-action="view-employee" data-id="${esc(e.id)}"><strong>${esc(e.name)}</strong></a><br><small>${esc(e.username)}</small></div></div></td><td>${esc(e.employeeId||'â€”')}</td><td>${esc(e.department||'â€”')}</td><td><span class="badge ${e.isActive?'green':'red'}">${e.isActive?'Active':'Inactive'}</span></td><td>${e.attendanceScheduleEnabled!==false?`${esc(e.checkInTime||'09:00')} â€“ ${esc(e.checkOutTime||'18:00')}<br><small>${Number(e.graceMinutes??10)} min grace</small>`:'No fixed time'}</td><td>${e.allowMultipleCheckIns?`Up to ${Number(e.maxCheckInsPerDay||1)}`:'1 session'}</td><td><div class="actions"><button type="button" class="btn btn-light" data-action="view-employee" data-id="${esc(e.id)}">View</button><button type="button" class="btn btn-light" data-action="edit-intern" data-id="${esc(e.id)}">Edit</button><button type="button" class="btn btn-red" data-action="delete-intern" data-id="${esc(e.id)}">Delete</button></div></td></tr>`).join(''):'<tr><td colspan="7">No interns yet.</td></tr>';}
   function renderHolidays(){const rows=$('#holidayRows');if(!rows)return;rows.innerHTML=holidays.length?holidays.map(h=>`<tr><td>${esc(h.date)}</td><td>${esc(h.name)}</td><td>${h.appliesTo==='all'?'Everyone':h.appliesTo==='intern'?'Interns':h.appliesTo==='wfh'?'WFH Employees':'Normal Employees'}</td><td><div class="actions"><button type="button" class="btn btn-light" data-action="edit-holiday" data-id="${esc(h._id)}">Edit</button><button type="button" class="btn btn-red" data-action="delete-holiday" data-id="${esc(h._id)}">Delete</button></div></td></tr>`).join(''):'<tr><td colspan="4">No holidays declared.</td></tr>';}
   async function loadHolidays(){try{const d=await api('/api/workspace-admin/holidays');holidays=d.holidays||[];renderHolidays();}catch(e){if($('#holidayRows'))$('#holidayRows').innerHTML=`<tr><td colspan="4">${esc(e.message)}</td></tr>`;}}
 
@@ -201,7 +202,7 @@
     };
 
     const options = employees.map((e) =>
-      `<option value="${esc(e.id)}">${esc(e.name)}${e.employeeId ? ` — ${esc(e.employeeId)}` : ''}</option>`
+      `<option value="${esc(e.id)}">${esc(e.name)}${e.employeeId ? ` â€” ${esc(e.employeeId)}` : ''}</option>`
     ).join('');
 
     const clientEmployees = $('#clientEmployees');
@@ -291,6 +292,64 @@
     const st=$('#attendanceRuleStatus'); if(st)st.textContent=`New employees default to ${attendanceSettings.checkInTime||'09:00'} + ${attendanceSettings.graceMinutes??10} min grace. Checkout is employee-controlled and has no closing time.`;
   }
   function durationText(sec){const t=Math.max(0,Math.floor(Number(sec)||0)),h=Math.floor(t/3600),m=Math.floor((t%3600)/60);return `${h}h ${String(m).padStart(2,'0')}m`;}
+  async function loadAttendanceReports() {
+    try {
+      const monthSelect = $('#reportMonth');
+      const yearSelect = $('#reportYear');
+      if (monthSelect && !monthSelect.options.length) {
+        const names = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+        monthSelect.innerHTML = names.map((n, i) => `<option value="${i + 1}">${n}</option>`).join('');
+      }
+      if (yearSelect && !yearSelect.options.length) {
+        const now = new Date().getFullYear();
+        let opts = '';
+        for (let y = now - 5; y <= now + 5; y++) opts += `<option value="${y}">${y}</option>`;
+        yearSelect.innerHTML = opts;
+      }
+      const now = new Date();
+      if (monthSelect) monthSelect.value = String(now.getMonth() + 1);
+      if (yearSelect) yearSelect.value = String(now.getFullYear());
+    } catch (err) {
+      note(err.message);
+    }
+  }
+  async function downloadReportBlob(url, resultId, fallbackName) {
+    const target = resultId ? $(resultId) : null;
+    try {
+      const response = await fetch(url, { credentials: 'include', cache: 'no-store' });
+      if (!response.ok) {
+        let message = `Excel export failed (${response.status}).`;
+        try { const d = await response.json(); message = d.message || message; } catch (_) {}
+        throw new Error(message);
+      }
+      const blob = await response.blob();
+      const header = response.headers.get('content-disposition') || '';
+      const match = header.match(/filename="([^"]+)"/i);
+      const filename = match ? match[1] : fallbackName;
+      const objectUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = objectUrl;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+      if (target) target.innerHTML = `<div class="notice success">Downloaded ${esc(filename)}</div>`;
+      note('Excel export downloaded successfully.', true);
+    } catch (err) {
+      if (target) target.innerHTML = `<div class="notice danger">${esc(err.message)}</div>`;
+      note(err.message);
+    }
+  }
+  async function downloadMonthlyExcel() {
+    const query = new URLSearchParams();
+    const month = $('#reportMonth')?.value;
+    const year = $('#reportYear')?.value;
+    if (month) query.set('month', month);
+    if (year) query.set('year', year);
+    await downloadReportBlob(`/api/workspace-admin/attendance-reports/monthly.xlsx?${query.toString()}`, '#attendanceReportResult', 'Attendance_Monthly.xlsx');
+  }
+
   async function loadAttendance() {
     try {
       const query = new URLSearchParams();
@@ -305,8 +364,8 @@
       applyAttendanceSettingsUI();
       $('#attRows').innerHTML = attendanceRecords.map((a) => {
         const stat=stats[String(a.employee?._id||a.employee?.id||'')];
-        const pct=stat ? `${Number(stat.percentage).toFixed(1)}%` : '—';
-        return `<tr><td>${esc(a.employee?.name || '')}</td><td>${esc(a.date)}</td><td><span class="badge">${esc(a.status)}</span></td><td>${(a.sessions||[]).map((x,i)=>`<div><strong>Session ${i+1}</strong>: ${new Date(x.checkIn).toLocaleString()} – ${x.checkOut?new Date(x.checkOut).toLocaleString():'Active'} <small>(${esc(durationText(x.durationSeconds))})</small></div>`).join('') || '—'}</td><td><strong>${esc(a.totalWorkingDuration || '0h 00m')}</strong>${a.status==='half-day' ? `<br><small>Credited: ${esc(a.creditedWorkingDuration || '0h 00m')}</small>` : ''}${a.overtimeSeconds > 0 ? `<br><small>OT: ${esc(a.overtime || '0h 00m')}</small>` : ''}</td><td><strong>${pct}</strong></td><td><div class="actions"><button type="button" class="btn btn-light" data-action="edit-attendance" data-id="${esc(a._id)}">Edit</button><button type="button" class="btn btn-red" data-action="remove-attendance" data-id="${esc(a._id)}">Remove</button></div></td></tr>`;
+        const pct=stat ? `${Number(stat.percentage).toFixed(1)}%` : 'â€”';
+        return `<tr><td>${esc(a.employee?.name || '')}</td><td>${esc(a.date)}</td><td><span class="badge">${esc(a.status)}</span></td><td>${(a.sessions||[]).map((x,i)=>`<div><strong>Session ${i+1}</strong>: ${new Date(x.checkIn).toLocaleString()} â€“ ${x.checkOut?new Date(x.checkOut).toLocaleString():'Active'} <small>(${esc(durationText(x.durationSeconds))})</small></div>`).join('') || 'â€”'}</td><td><strong>${esc(a.totalWorkingDuration || '0h 00m')}</strong>${a.status==='half-day' ? `<br><small>Credited: ${esc(a.creditedWorkingDuration || '0h 00m')}</small>` : ''}${a.overtimeSeconds > 0 ? `<br><small>OT: ${esc(a.overtime || '0h 00m')}</small>` : ''}</td><td><strong>${pct}</strong></td><td><div class="actions"><button type="button" class="btn btn-light" data-action="edit-attendance" data-id="${esc(a._id)}">Edit</button><button type="button" class="btn btn-red" data-action="remove-attendance" data-id="${esc(a._id)}">Remove</button></div></td></tr>`;
       }).join('') || '<tr><td colspan="8">No attendance records.</td></tr>';
     } catch (error) {
       $('#attRows').innerHTML = `<tr><td colspan="8">${esc(error.message)}</td></tr>`;
@@ -360,9 +419,9 @@
       const data = await api('/api/workspace-admin/performance');
       $('#perfRows').innerHTML = (data.performances || []).map((p) => `
         <div class="card" style="margin-bottom:8px">
-          <b>${esc(p.employee?.name || '')} — ${esc(p.overallScore)}/100</b>
-          <p>Attendance ${esc(p.attendanceScore)} · Quality ${esc(p.workQuality)} · Punctuality ${esc(p.punctuality)} · Client ${esc(p.clientHandling)}</p>
-          <small>${esc(p.remarks || 'No remarks')} · ${p.reviewDate ? new Date(p.reviewDate).toLocaleDateString() : ''}</small>
+          <b>${esc(p.employee?.name || '')} â€” ${esc(p.overallScore)}/100</b>
+          <p>Attendance ${esc(p.attendanceScore)} Â· Quality ${esc(p.workQuality)} Â· Punctuality ${esc(p.punctuality)} Â· Client ${esc(p.clientHandling)}</p>
+          <small>${esc(p.remarks || 'No remarks')} Â· ${p.reviewDate ? new Date(p.reviewDate).toLocaleDateString() : ''}</small>
         </div>`).join('') || '<p class="muted">No reviews yet.</p>';
     } catch (error) {
       $('#perfRows').innerHTML = `<p class="muted">${esc(error.message)}</p>`;
@@ -376,12 +435,12 @@
         <tr>
           <td>${esc(l.employee?.name || '')}<br><small>${esc(l.employee?.employeeId || '')}</small></td>
           <td>${esc(l.type)}</td>
-          <td>${l.fromDate ? new Date(l.fromDate).toLocaleDateString() : ''} – ${l.toDate ? new Date(l.toDate).toLocaleDateString() : ''}</td>
+          <td>${l.fromDate ? new Date(l.fromDate).toLocaleDateString() : ''} â€“ ${l.toDate ? new Date(l.toDate).toLocaleDateString() : ''}</td>
           <td>${esc(l.reason)}${l.proofOriginalName ? `<br><a href="/api/workspace-admin/leaves/${encodeURIComponent(l._id)}/proof" target="_blank" rel="noopener">View proof</a>` : ''}</td>
           <td><span class="badge ${l.status === 'approved' ? 'green' : l.status === 'rejected' ? 'red' : 'amber'}">${esc(l.status)}</span></td>
           <td>${l.status === 'pending'
             ? `<div class="actions"><button type="button" class="btn btn-blue" data-action="review-leave" data-id="${esc(l._id)}" data-status="approved">Approve</button><button type="button" class="btn btn-red" data-action="review-leave" data-id="${esc(l._id)}" data-status="rejected">Reject</button></div>`
-            : '—'}</td>
+            : 'â€”'}</td>
         </tr>`).join('') || '<tr><td colspan="6">No leave requests.</td></tr>';
     } catch (error) {
       $('#leaveRows').innerHTML = `<tr><td colspan="6">${esc(error.message)}</td></tr>`;
@@ -407,7 +466,7 @@
     try {
       const data = await api('/api/workspace-admin/private-messages');
       $('#privateAdminMessages').innerHTML = (data.messages || []).map((m) => `
-        <div class="card" style="margin-bottom:8px"><b>${esc(m.sender?.name || '')} → ${esc(m.recipient?.name || 'Admin')}</b>
+        <div class="card" style="margin-bottom:8px"><b>${esc(m.sender?.name || '')} â†’ ${esc(m.recipient?.name || 'Admin')}</b>
         <p>${esc(m.body)}</p><small>${m.createdAt ? new Date(m.createdAt).toLocaleString() : ''}</small></div>`).join('')
         || '<p class="muted">No private messages.</p>';
 
@@ -497,7 +556,7 @@
     if (form.elements.maxCheckInsPerDay) form.elements.maxCheckInsPerDay.value = e.maxCheckInsPerDay ?? 1;
     if (form.elements.requiredDailyHours) form.elements.requiredDailyHours.value = e.requiredDailyHours ?? 9;
     syncEmployeeScheduleUI();
-    $('#employeeFormTitle').textContent = `Edit Employee — ${e.name || ''}`;
+    $('#employeeFormTitle').textContent = `Edit Employee â€” ${e.name || ''}`;
     $('#employeeSubmit').textContent = 'Save Employee Changes';
     $('#employeeCancel').hidden = false;
     form.elements.password.required = false;
@@ -522,7 +581,7 @@
     Array.from(form.elements.assignedEmployees.options).forEach(o => o.selected = selected.has(o.value));
     form.elements.username.value = '';
     form.elements.password.value = '';
-    $('#clientFormTitle').textContent = `Edit Client — ${c.companyName || ''}`;
+    $('#clientFormTitle').textContent = `Edit Client â€” ${c.companyName || ''}`;
     $('#clientSubmit').textContent = 'Save Client Changes';
     $('#clientCancel').hidden = false;
     window.showAdminTab('clients');
@@ -618,12 +677,12 @@
     if (file.size > 5 * 1024 * 1024) return note('Excel file must be 5 MB or smaller.');
     const button = form.querySelector('button[type="submit"]');
     try {
-      if (button) { button.disabled = true; button.textContent = 'Importing…'; }
+      if (button) { button.disabled = true; button.textContent = 'Importingâ€¦'; }
       const fd = new FormData();
       fd.append('file', file);
       const data = await api('/api/workspace-admin/employees/bulk', { method:'POST', body:fd });
       const skipped = data.skipped || [];
-      if (resultBox) resultBox.innerHTML = `<div class="notice success">${esc(data.message || 'Import complete.')} ${skipped.length ? `<br><strong>Skipped rows:</strong> ${skipped.map(x => `Row ${esc(x.row)} — ${esc(x.name || 'unnamed')}: ${esc(x.reason)}`).join('<br>')}` : ''}</div>`;
+      if (resultBox) resultBox.innerHTML = `<div class="notice success">${esc(data.message || 'Import complete.')} ${skipped.length ? `<br><strong>Skipped rows:</strong> ${skipped.map(x => `Row ${esc(x.row)} â€” ${esc(x.name || 'unnamed')}: ${esc(x.reason)}`).join('<br>')}` : ''}</div>`;
       form.reset();
       await loadOverview();
     } catch (error) {
@@ -784,6 +843,7 @@
     $('#attRows')?.addEventListener('click', (event) => { const button=event.target.closest('[data-action]'); if(!button)return; const id=button.dataset.id; if(button.dataset.action==='edit-attendance') editAttendance(id); if(button.dataset.action==='remove-attendance') window.removeAttendance(id); });
     $('#leaveRows')?.addEventListener('click', (event) => { const button=event.target.closest('[data-action="review-leave"]'); if(!button)return; window.reviewLeave(button.dataset.id, button.dataset.status); });
     $('#attFilterBtn')?.addEventListener('click', loadAttendance);
+    $('#reportMonthlyBtn')?.addEventListener('click', downloadMonthlyExcel);
     $('#perfForm')?.addEventListener('submit', savePerformance);
     $('#replyForm')?.addEventListener('submit', sendPrivateReply);
     $('#publicAdminForm')?.addEventListener('submit', sendPublicMessage);
