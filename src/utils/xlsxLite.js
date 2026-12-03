@@ -107,6 +107,37 @@ function parseXlsx(filePath) {
   return parseSheet(sheetXml.toString('utf8'), shared);
 }
 
+function parseXlsxSheets(filePath) {
+  const buffer = fs.readFileSync(filePath);
+  const entries = unzipEntries(buffer);
+  const workbookXml = entries.get('xl/workbook.xml');
+  if (!workbookXml) throw new Error('Invalid XLSX file: workbook.xml is missing.');
+  const relsXml = entries.get('xl/_rels/workbook.xml.rels')?.toString('utf8') || '';
+  const workbook = workbookXml.toString('utf8');
+  const relMap = new Map();
+  for (const match of relsXml.matchAll(/<Relationship\b([^>]*)\/>/gi)) {
+    const attrs = match[1];
+    const id = attrs.match(/\bId="([^"]+)"/i)?.[1] || attrs.match(/\bId='([^']+)'/i)?.[1];
+    const target = attrs.match(/\bTarget="([^"]+)"/i)?.[1] || attrs.match(/\bTarget='([^']+)'/i)?.[1];
+    if (id && target) relMap.set(id, target);
+  }
+  const shared = parseSharedStrings(entries.get('xl/sharedStrings.xml')?.toString('utf8') || '');
+  const sheets = [];
+  for (const match of workbook.matchAll(/<sheet\b([^>]*)\/?>/gi)) {
+    const attrs = match[1];
+    const name = attrs.match(/\bname="([^"]*)"/i)?.[1] || '';
+    const relId = attrs.match(/\br:id="([^"]+)"/i)?.[1] || attrs.match(/\br:id='([^']+)'/i)?.[1];
+    const target = relId ? relMap.get(relId) : null;
+    if (!target) continue;
+    let sheetPath = target.replace(/^\//, '');
+    if (!sheetPath.startsWith('xl/')) sheetPath = `xl/${sheetPath.replace(/^xl\//, '')}`;
+    const sheetXml = entries.get(sheetPath);
+    if (!sheetXml) continue;
+    sheets.push({ name, rows: parseSheet(sheetXml.toString('utf8'), shared), path: sheetPath });
+  }
+  return sheets;
+}
+
 function parseDrawingImages(entries, sheetPath, sheetXml) {
   const drawingRef = sheetXml.match(/<drawing\b[^>]*r:id="([^"]+)"[^>]*(?:\/>|>)/i)?.[1] || sheetXml.match(/<drawing\b[^>]*r:id='([^']+)'[^>]*(?:\/>|>)/i)?.[1];
   if (!drawingRef) return [];
@@ -173,4 +204,4 @@ function parseXlsxWithImages(filePath) {
   return { rows: parseSheet(sheetXml.toString('utf8'), shared), images: parseDrawingImages(entries, sheetPath, sheetXml.toString('utf8')) };
 }
 
-module.exports = { parseXlsx, parseXlsxWithImages };
+module.exports = { parseXlsx, parseXlsxSheets, parseXlsxWithImages };
