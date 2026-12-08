@@ -5,6 +5,7 @@ const environment = require('./environment');
 const logger = require('../utils/logger');
 const User = require('../models/User');
 const LoginLog = require('../models/LoginLog');
+const syncAdminCredentials = require('./syncAdminCredentials');
 
 let memoryServer = null;
 
@@ -37,7 +38,13 @@ async function connectDatabase() {
 
     // Run auto-migration of legacy JSON data and default admin creation
     await migrateLegacyData();
-    await seedDefaultAdmin();
+    if (process.env.ADMIN_SYNC_CREDENTIALS === 'true') {
+      // Rotation is explicit and must never seed another admin on failure.
+      const status = await syncAdminCredentials(User);
+      logger.info(`Admin credential sync: ${status}`);
+    } else {
+      await seedDefaultAdmin();
+    }
 
     return mongoose.connection;
   } catch (error) {
