@@ -3,7 +3,7 @@
 const $=id=>document.getElementById(id),base='/api/management';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const api=async(path,options={})=>{const r=await fetch(base+path,{credentials:'include',cache:'no-store',...options});const d=await r.json();if(!r.ok)throw Object.assign(Error(d.message||'Request failed'),{status:r.status});return d;};
-let access=null,people=[],selected='',active='',generation=0,checking=false,writing=false,overviewDate=todaySafe();
+let access=null,people=[],selected='',active='',generation=0,checking=false,writing=false,overviewDate=todaySafe(),leaveFilter='pending',leavePage=1,leaveSearch='',leaveTimer;
 function todaySafe(){const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());const v=t=>parts.find(p=>p.type===t).value;return `${v('year')}-${v('month')}-${v('day')}`;}
 const has=k=>access?.permissions.includes(k);
 const menu=[['profile','Employee profile',['people.view','people.edit']],['shift','Shift schedule',['shift.view','shift.edit']],['attendance','Attendance',['attendance.view','attendance.mark','attendance.correct']],['leave','Leave requests',['leave.view','leave.approve','leave.reject']],['performance','Performance',['performance.view','performance.write']],['report','Excel reports',['attendance.export']]];
@@ -49,7 +49,33 @@ async function overview(key,show){
   const dateField=$('dmOverviewDate');if(dateField)dateField.onchange=()=>{if(!dateField.value)return;overviewDate=dateField.value;render();};
   $('dmPanel').querySelectorAll('[data-person]').forEach(b=>b.onclick=()=>{if(writing)return;selected=b.dataset.person;status('');render();});
 }
+// Show actual leave requests, not one row for every employee.
+async function leaveInbox(show,token){
+  const query=new URLSearchParams({status:leaveFilter,page:String(leavePage),search:leaveSearch});
+  const d=await api('/leaves?'+query);
+  if(token!==generation)return;
+  leavePage=d.page;
+  const actions=(person,r)=>r.status==='pending'?['approved','rejected'].filter(s=>has(s==='approved'?'leave.approve':'leave.reject')).map(s=>`<button type="button" class="btn ${s==='approved'?'btn-blue':'btn-red'}" data-leave="${esc(r._id)}" data-employee="${esc(person._id)}" data-status="${s}">${s==='approved'?'Approve':'Reject'}</button>`).join(' ')||'View only':'—';
+  const tabs=['pending','approved','rejected','all'].map(k=>`<button type="button" class="btn btn-light ${leaveFilter===k?'active':''}" data-leave-filter="${k}" aria-pressed="${leaveFilter===k}">${k[0].toUpperCase()+k.slice(1)} <span>${esc(d.counts[k])}</span></button>`).join('');
+  const rows=d.rows.map(({person:p,request:r})=>[`<strong>${esc(p.name)}</strong><small class="am-leave-sub">${esc([p.employeeId,p.department].filter(Boolean).join(' · '))}</small>`,esc(r.type),`${esc(date(r.fromDate))} – ${esc(date(r.toDate))}`,esc(r.reason),esc(fmt(r.createdAt)),`<span class="am-leave-status am-leave-${esc(r.status)}">${esc(r.status)}</span>${r.adminNote?`<small class="am-leave-sub">${esc(r.adminNote)}</small>`:''}`,`<div class="am-leave-actions">${actions(p,r)}</div>`]);
+  const empty=leaveFilter==='pending'?'No pending leave requests.':'No matching leave requests.';
+  const start=d.total?(d.page-1)*d.pageSize+1:0,end=Math.min(d.total,d.page*d.pageSize);
+  if(!show(`<div class="am-overview-head"><div><h2>Leave requests — inbox</h2><p class="muted">Review requests directly from all authorized employees. Pending requests are oldest first.</p></div><button type="button" id="dmLeaveRefresh" class="btn btn-light">Refresh requests</button></div><nav class="am-menu am-leave-filters" aria-label="Leave status">${tabs}</nav><p class="am-count" aria-live="polite">${start}–${end} of ${d.total} requests</p>${rows.length?table(['Employee','Type','Leave dates','Reason','Requested (IST)','Status / note','Action'],rows):`<p class="am-leave-empty">${empty}</p>`}<div class="am-leave-pagination"><button type="button" id="dmLeavePrev" class="btn btn-light" ${d.page<=1?'disabled':''}>Previous</button><span>Page ${d.page} of ${d.pages}</span><button type="button" id="dmLeaveNext" class="btn btn-light" ${d.page>=d.pages?'disabled':''}>Next</button></div>`))return;
+  $('dmPanel').querySelectorAll('[data-leave-filter]').forEach(b=>b.onclick=()=>{if(writing)return;leaveFilter=b.dataset.leaveFilter;leavePage=1;status('');render();});
+  $('dmLeavePrev').onclick=()=>{if(!writing&&leavePage>1){leavePage--;render();}};
+  $('dmLeaveNext').onclick=()=>{if(!writing&&leavePage<d.pages){leavePage++;render();}};
+  $('dmLeaveRefresh').onclick=()=>{if(!writing)render();};
+  $('dmPanel').querySelectorAll('[data-leave]').forEach(b=>b.onclick=async()=>{
+    if(writing)return;
+    const note=prompt(`${b.dataset.status==='approved'?'Approve':'Reject'} this leave? Enter an optional note:`,'');if(note===null)return;
+    writing=true;b.disabled=true;
+    try{const result=await send('/people/'+encodeURIComponent(b.dataset.employee)+'/leaves/'+encodeURIComponent(b.dataset.leave),{status:b.dataset.status,adminNote:note},'PATCH');if(token===generation){status(result.message,true);await render();}}
+    catch(e){if(e.status===403||e.status===401){clear(e.message);refresh(true);}else if(token===generation){status(e.message);if(e.status===404||e.status===409)await render();}}
+    finally{writing=false;b.disabled=false;}
+  });
+}
 async function render(){const token=++generation,key=active,id=selected,p=path(),panel=$('dmPanel');panel.innerHTML='<p class="muted">Loading…</p>';const show=html=>{if(token!==generation)return false;panel.innerHTML=(id&&key!=='report'?`<div class="am-detail-head"><button type="button" id="dmBack" class="btn btn-light">← All authorized employees</button><strong>${esc(people.find(x=>x._id===id)?.name||'Employee')}</strong></div>`:'')+html;const back=$('dmBack');if(back)back.onclick=()=>{if(writing)return;selected='';status('');render();};return true;};if(!access){panel.replaceChildren();return;}try{
+if(!id&&key==='leave'&&has('leave.view')){leaveSearch=$('dmSearch').value.trim().slice(0,200);await leaveInbox(show,token);return;}
 if(!id&&key!=='report'&&key){await overview(key,show);return;}
 if(key==='profile'){
   let data=people.find(x=>x._id===id)||{};if(has('people.view'))data=(await api(p)).person;
@@ -91,6 +117,6 @@ if(key==='profile'){
   const f=$('dmReport');f.onsubmit=async e=>{e.preventDefault();if(writing)return;writing=true;try{const month=new FormData(f).get('month');const r=await fetch(base+'/reports/monthly.xlsx?month='+encodeURIComponent(month),{credentials:'include',cache:'no-store'});if(!r.ok){const d=await r.json();throw Object.assign(Error(d.message),{status:r.status});}const blob=await r.blob();if(token!==generation)return;const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`Scoped_Attendance_${month}.xlsx`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);status('Excel downloaded.',true);}catch(e){if(e.status===403||e.status===401){clear(e.message);refresh(true);}else if(token===generation)status(e.message);}finally{writing=false;}};
 }else show('<h2>No available permissions</h2>');
 }catch(e){if(token!==generation)return;if(e.status===401||e.status===403){clear(e.message);return;}show(`<p class="notice danger">${esc(e.message)}</p>`);}}
-$('dmMenu').onclick=e=>{const b=e.target.closest('button[data-tool]');if(!b||writing)return;active=b.dataset.tool;selected='';status('');renderMenu();render();};$('dmSearch').oninput=filterOverview;$('dmRefresh').onclick=()=>refresh(true);$('dmLogout').onclick=async()=>{try{await fetch('/api/logout',{method:'POST',credentials:'include'});}finally{location.href='/login';}};
+$('dmMenu').onclick=e=>{const b=e.target.closest('button[data-tool]');if(!b||writing)return;active=b.dataset.tool;selected='';if(active==='leave'){leaveFilter='pending';leavePage=1;leaveSearch=$('dmSearch').value.trim().slice(0,200);}status('');renderMenu();render();};$('dmSearch').oninput=()=>{if(active==='leave'&&!selected&&has('leave.view')){leaveSearch=$('dmSearch').value.trim().slice(0,200);leavePage=1;clearTimeout(leaveTimer);leaveTimer=setTimeout(()=>{if(active==='leave'&&!selected&&has('leave.view')&&!writing)render();},250);}else filterOverview();};$('dmRefresh').onclick=()=>refresh(true);$('dmLogout').onclick=async()=>{try{await fetch('/api/logout',{method:'POST',credentials:'include'});}finally{location.href='/login';}};
 refresh(true);setInterval(()=>refresh(),15000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
 })();

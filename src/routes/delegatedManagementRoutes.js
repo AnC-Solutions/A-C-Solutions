@@ -81,6 +81,25 @@ router.get('/overview/:tool',run(async(req,res)=>{
   }
   res.json({success:true,readable,date:tool==='attendance'&&readable?selectedDate:null,rows:people.map(person=>({person,summary:readable?(summaries.get(String(person._id))||(tool==='leave'?{pending:0}:null)):null}))});
 }));
+// Central leave inbox: query only the currently authorized employee IDs.
+router.get('/leaves',permit('leave.view'),run(async(req,res)=>{
+  const statuses=['pending','approved','rejected'];
+  const filter=req.query.status??'pending', search=req.query.search??'', rawPage=req.query.page??'1';
+  if(!['all',...statuses].includes(filter)||!text(search,200)||typeof rawPage!=='string'||!/^\d{1,8}$/.test(rawPage)||Number(rawPage)<1)throw fail(400,'Invalid leave inbox filter.');
+  const q=search.trim().toLowerCase(), fields='_id '+directoryFields;
+  const people=(await User.find(req.scopeFilter).select(fields).lean()).map(p=>pick(p,fields)).filter(p=>[p.name,p.employeeId,p.department,p.designation,p.employeeType].filter(Boolean).join(' ').toLowerCase().includes(q));
+  const byId=new Map(people.map(p=>[String(p._id),p]));
+  const scoped={employee:{$in:people.map(p=>p._id)}};
+  const counts=Object.fromEntries(await Promise.all(statuses.map(async status=>[status,await Leave.countDocuments({...scoped,status})])));
+  counts.all=statuses.reduce((n,k)=>n+counts[k],0);
+  const pageSize=25,total=counts[filter],pages=Math.max(1,Math.ceil(total/pageSize)),page=Math.min(Number(rawPage),pages);
+  const query=filter==='all'?{...scoped,status:{$in:statuses}}:{...scoped,status:filter};
+  const order=filter==='pending'?1:-1;
+  const leaveFields='_id employee type fromDate toDate reason status adminNote reviewedAt createdAt';
+  const leaves=await Leave.find(query).select(leaveFields).sort({createdAt:order,_id:order}).skip((page-1)*pageSize).limit(pageSize).lean();
+  const rows=leaves.filter(r=>byId.has(String(r.employee))).map(r=>({person:byId.get(String(r.employee)),request:pick(r,leaveFields.replace(' employee',''))}));
+  res.json({success:true,counts,page,pages,pageSize,total,rows});
+}));
 router.get('/people/:id',permit('people.view'),target,(req,res)=>{
   const {_id,name,employeeId,department,designation,employeeType,email,phone}=req.target;
   res.json({success:true,person:{_id,name,employeeId,department,designation,employeeType,email,phone}});

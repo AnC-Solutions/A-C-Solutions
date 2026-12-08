@@ -14,7 +14,8 @@ const User={find:q=>query(users.filter(u=>match(u,q))),findOne:q=>query(users.fi
 const Grant={find:()=>query([]),findOne:()=>query(grant),findOneAndUpdate:async(q,p)=>{grant={...p.$set,employee:q.employee};return grant;}};
 const Audit={create:async d=>{logs.push({...d,_id:String(logs.length)});return logs.at(-1);},updateOne:async(q,p)=>Object.assign(logs.find(l=>l._id===q._id),p.$set),find:()=>query(logs)};
 const Attendance={find:q=>query(attendanceRows.filter(l=>match(l,q))),findOne:()=>query(null),create:async d=>{updates.push(d);return d;},exists:async()=>false,findOneAndUpdate:async(q,p)=>{updates.push({q,p});return {};}};
-const Leave={aggregate:async pipeline=>{const counts=new Map();for(const l of leaveRows.filter(l=>match(l,pipeline[0].$match)))counts.set(l.employee,(counts.get(l.employee)||0)+1);return [...counts].map(([_id,pending])=>({_id,pending}));},find:q=>query(leaveRows.filter(l=>match(l,q))),findOne:q=>query(leaveRows.find(l=>match(l,q))),findOneAndUpdate:async(q,p)=>{const l=leaveRows.find(l=>match(l,q));if(l)Object.assign(l,p.$set);return l;}};
+function leaveQuery(rows){let v=[...rows];return {select(){return this;},sort(keys){v.sort((a,b)=>{for(const [k,dir] of Object.entries(keys)){if(a[k]<b[k])return -dir;if(a[k]>b[k])return dir;}return 0;});return this;},skip(n){v=v.slice(n);return this;},limit(n){v=v.slice(0,n);return this;},lean:async()=>v};}
+const Leave={countDocuments:async q=>leaveRows.filter(l=>match(l,q)).length,aggregate:async pipeline=>{const counts=new Map();for(const l of leaveRows.filter(l=>match(l,pipeline[0].$match)))counts.set(l.employee,(counts.get(l.employee)||0)+1);return [...counts].map(([_id,pending])=>({_id,pending}));},find:q=>leaveQuery(leaveRows.filter(l=>match(l,q))),findOne:q=>query(leaveRows.find(l=>match(l,q))),findOneAndUpdate:async(q,p)=>{const l=leaveRows.find(l=>match(l,q));if(l)Object.assign(l,p.$set);return l;}};
 const Performance={aggregate:async pipeline=>{const out=new Map();for(const p of performanceRows.filter(l=>match(l,pipeline[0].$match)).sort((a,b)=>new Date(b.reviewDate)-new Date(a.reviewDate)))if(!out.has(p.employee))out.set(p.employee,{_id:p.employee,reviewDate:p.reviewDate,overallScore:p.overallScore});return [...out.values()];},find:()=>query([]),create:async d=>{updates.push(d);return d;}};
 const realReportPath=require.resolve('../src/services/attendanceReportService');
 const reportMock={buildMonthlyReport:async opts=>{exportOpts=opts;return {buffer:Buffer.from('workbook')};}};
@@ -58,4 +59,27 @@ test('overview: daily attendance limited to current scope/date, missing records 
 test('overview: pending leave counts and latest performance are scoped and opt-in',async()=>{
   leaveRows=[{employee:B,status:'pending'},{employee:B,status:'pending'},{employee:B,status:'approved'},{employee:C,status:'pending'}];performanceRows=[{employee:B,reviewDate:'2026-11-01',overallScore:70},{employee:B,reviewDate:'2026-11-02',overallScore:90},{employee:C,reviewDate:'2026-11-03',overallScore:100}];
   try{grant=config(['leave.view','performance.view']);let r=await request(delegated,'GET','/overview/leave');assert.deepEqual(r.body.rows.map(x=>x.summary),[{pending:2}]);r=await request(delegated,'GET','/overview/performance');assert.deepEqual(r.body.rows.map(x=>x.summary),[{reviewDate:'2026-11-02',overallScore:90}]);grant=config(['leave.approve','performance.write']);assert.equal((await request(delegated,'GET','/overview/leave')).body.rows[0].summary,null);assert.equal((await request(delegated,'GET','/overview/performance')).body.rows[0].summary,null);}finally{leaveRows=[];performanceRows=[];}
+});
+
+// Central inbox returns actual requests, with counts and pagination across the permitted scope.
+test('leave inbox: pending default, search, status filters, privacy and all scopes',async()=>{
+  const make=(id,employee,status,createdAt)=>({_id:id,employee,status,createdAt,type:'advance',reason:'Personal',proofPath:'private.pdf',reviewedBy:ADMIN});
+  leaveRows=[make('2',B,'pending','2026-11-02'),make('1',B,'pending','2026-11-01'),make('3',B,'approved','2026-11-03'),make('4',C,'pending','2026-11-04'),make('5',A,'pending','2026-11-05'),make('6',D,'pending','2026-11-06'),make('7',ADMIN,'pending','2026-11-07'),make('8',B,'rejected','2026-11-08')];
+  try{
+    grant=config(['leave.view']);let r=await request(delegated,'GET','/leaves',{query:{scope:'all',employeeId:C}});assert.equal(r.status,200);assert.deepEqual(r.body.counts,{pending:2,approved:1,rejected:1,all:4});assert.deepEqual(r.body.rows.map(x=>x.request._id),['1','2']);assert.equal(r.body.rows[0].person._id,B);assert.equal(Object.hasOwn(r.body.rows[0].request,'proofPath'),false);assert.equal(Object.hasOwn(r.body.rows[0].request,'reviewedBy'),false);assert.equal(Object.hasOwn(r.body.rows[0].person,'email'),false);
+    for(const [status,ids] of [['approved',['3']],['rejected',['8']],['all',['8','3','2','1']]]){r=await request(delegated,'GET','/leaves',{query:{status}});assert.deepEqual(r.body.rows.map(x=>x.request._id),ids);}
+    grant=config(['leave.view'],'all',[]);r=await request(delegated,'GET','/leaves');assert.deepEqual(r.body.rows.map(x=>x.request._id),['1','2','4']);r=await request(delegated,'GET','/leaves',{query:{search:'outside'}});assert.deepEqual(r.body.rows.map(x=>x.request._id),['4']);assert.equal(r.body.counts.all,1);
+    grant=config(['leave.view'],'department',[],'Ops');r=await request(delegated,'GET','/leaves');assert.deepEqual(r.body.rows.map(x=>x.request._id),['1','2']);r=await request(delegated,'GET','/leaves',{query:{search:'outside'}});assert.equal(r.body.total,0);assert.deepEqual(r.body.rows,[]);
+  }finally{leaveRows=[];}
+});
+test('leave inbox: requires view permission, valid filters, authentication and live grant',async()=>{
+  for(const permissions of [['leave.approve'],['leave.reject'],['people.view']]){grant=config(permissions);assert.equal((await request(delegated,'GET','/leaves')).status,403);}
+  grant=config(['leave.view']);assert.equal((await request(delegated,'GET','/leaves',{user:null})).status,401);
+  for(const query of [{status:'bad'},{status:['pending']},{search:{$ne:''}},{page:'0'},{page:'1.5'},{page:['1']},{search:'x'.repeat(201)}])assert.equal((await request(delegated,'GET','/leaves',{query})).status,400);
+  grant={...grant,enabled:false};assert.equal((await request(delegated,'GET','/leaves')).status,403);
+});
+test('leave inbox: page boundaries and refresh after a permitted decision',async()=>{
+  leaveRows=Array.from({length:27},(_,i)=>({_id:String(i+1).padStart(24,'0'),employee:B,status:'pending',createdAt:'2026-11-01'}));
+  try{grant=config(['leave.view','leave.reject']);let r=await request(delegated,'GET','/leaves');assert.equal(r.body.rows.length,25);assert.equal(r.body.total,27);assert.equal(r.body.pages,2);r=await request(delegated,'GET','/leaves',{query:{page:'2'}});assert.equal(r.body.rows.length,2);assert.equal(r.body.rows[0].request._id,String(26).padStart(24,'0'));assert.equal((await request(delegated,'PATCH','/people/'+B+'/leaves/'+r.body.rows[0].request._id,{body:{status:'rejected'}})).status,200);r=await request(delegated,'GET','/leaves',{query:{page:'99'}});assert.equal(r.body.page,2);assert.equal(r.body.rows.length,1);assert.equal(r.body.counts.rejected,1);assert.equal(r.body.counts.pending,26);
+  }finally{leaveRows=[];}
 });
