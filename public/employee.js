@@ -69,7 +69,7 @@
   async function loadDashboard(){
     try{
       const d=await api('/api/workspace/employee/dashboard'); data={...data,...d};
-      if($('#welcome'))$('#welcome').innerHTML=`<span class="welcome-person">${d.user?.profileImageUrl?`<img class="welcome-avatar" src="${esc(d.user.profileImageUrl)}?v=${Date.now()}" alt="">`:'<span class="welcome-avatar placeholder">👤</span>'}<span>Welcome, ${esc(d.user?.name||'Employee')}</span></span>`; renderProfile(d.user);
+      if($('#welcome'))$('#welcome').innerHTML=`<span class="welcome-person">${d.user?.profileImageUrl?`<img class="welcome-avatar" src="${esc(d.user.profileImageUrl)}?v=${Date.now()}" alt="">`:'<span class="welcome-avatar placeholder"><svg aria-hidden="true" viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="8" r="3.5"/><path d="M5 21v-2a7 7 0 0 1 14 0v2"/></svg></span>'}<span>Welcome, ${esc(d.user?.name||'Employee')}</span></span>`; renderProfile(d.user);
       if($('#workSchedule')){const sch=d.schedule||{enabled:true,checkInTime:'09:00',graceMinutes:10,checkOutTime:'18:00'};$('#workSchedule').textContent=sch.enabled===false?'No fixed attendance time: you may Check In and Check Out anytime. Multiple sessions follow your assigned daily session limit.':`Your schedule: first check-in opens at ${sch.checkInTime} IST · ${sch.graceMinutes} min grace · Check out anytime after check-in (employee controlled).`;}
       if($('#present'))$('#present').textContent=(d.attendance||[]).length;
       if($('#score'))$('#score').textContent=d.performances?.[0]?d.performances[0].overallScore+'/100':'—';
@@ -137,7 +137,7 @@
       const target=document.getElementById(btn.dataset.scrollTarget);
       if(!target)return;
       setActiveNav(target.id);
-      target.scrollIntoView({behavior:'smooth',block:'start'});
+      target.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});
     }));
     if('IntersectionObserver' in window && navSections.length){
       const observer=new IntersectionObserver(entries=>{

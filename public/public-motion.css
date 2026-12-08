@@ -1,0 +1,61 @@
+/* Public experience v2. Loaded only by the seven marketing pages. */
+.motion-public { --px-ease: cubic-bezier(.16,1,.3,1); --px-blue:#168cff; --px-cyan:#36dff7; }
+@keyframes px-line { from {opacity:0; translate:0 34px; clip-path:inset(0 0 100% 0)} to {opacity:1;translate:0 0;clip-path:inset(0 -5% -10% 0)} }
+@keyframes px-enter { from {opacity:0;translate:0 24px;scale:.98} to {opacity:1;translate:0 0;scale:1} }
+@keyframes px-aurora { 0% { transform:translate3d(-10%,6%,0) rotate(-12deg) scale(.9);opacity:.45} 50% {transform:translate3d(9%,-5%,0) rotate(10deg) scale(1.12);opacity:.85} 100% {transform:translate3d(0,0,0) rotate(0deg) scale(1);opacity:.65} }
+@keyframes px-orbit {from {transform:rotate(-30deg) scale(.92);opacity:0} 25% {opacity:.8} to {transform:rotate(25deg) scale(1);opacity:.55}}
+@keyframes px-gradient {0% {background-position:0% 50%} 50% {background-position:100% 50%} 100% {background-position:0% 50%}}
+@keyframes px-shine {from {transform:translateX(-135%) skewX(-24deg)} to {transform:translateX(260%) skewX(-24deg)}}
+@keyframes px-rule {from {scale:0 1;opacity:.2} to {scale:1 1;opacity:1}}
+@keyframes px-icon {from {scale:.72;rotate:-12deg;opacity:.25} to {scale:1;rotate:0deg;opacity:1}}
+@keyframes px-menu {from {opacity:0;translate:0 -9px} to {opacity:1;translate:0 0}}
+/* Cinematic headline, retaining the same accessible text and line breaks. */
+.motion-home .hero-h1 {animation:none}
+.motion-home .hero-h1 .px-line {display:inline-block;animation:px-line 950ms var(--px-ease) var(--px-delay,0ms) backwards;max-width:100%}
+.motion-home .hero-h1 .gradient-text {background-image:linear-gradient(105deg,#fff 0%,#55e9ff 35%,#5aa8ff 65%,#d6f9ff 100%);background-size:230% 100%;animation:px-gradient 4.8s ease-in-out 1}
+.motion-home .hero .px-atmosphere {position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:0;isolation:isolate}
+.motion-home .px-atmosphere::before {content:"";position:absolute;inset:-32% -18%;background:radial-gradient(ellipse at 67% 38%,#0073ff42 0,transparent 35%),radial-gradient(ellipse at 26% 66%,#00c8ef26 0,transparent 36%),radial-gradient(ellipse at 89% 75%,#3752ff20 0,transparent 25%);animation:px-aurora 4.8s var(--px-ease) both}
+.motion-home .px-orbit {position:absolute;width:clamp(340px,58vw,850px);aspect-ratio:1;right:-10%;top:2%;border:1px solid #46c7ff22;border-radius:50%;background:radial-gradient(circle at 50% 0%,#39dfff44 0,transparent 2%);animation:px-orbit 4.8s var(--px-ease) both}
+.motion-home .px-orbit:nth-child(2){right:-3%;top:9%;width:clamp(280px,45vw,690px);border-style:dashed;animation-delay:0ms}
+.motion-home .px-orbit:nth-child(3){right:4%;top:16%;width:clamp(210px,33vw,530px);animation-direction:reverse;animation-fill-mode:forwards}
+.motion-home .hero-visual {perspective:1000px}
+.motion-home .hero-glass-card {transition:transform 360ms var(--px-ease),box-shadow 360ms var(--px-ease);transform:rotateX(var(--px-rx,0deg)) rotateY(var(--px-ry,0deg));box-shadow:0 25px 65px #0006,0 0 35px #15bdf31b,inset 0 1px 0 #ffffff1a}
+.motion-home .hero-glass-card::after {content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(112deg,transparent 30%,#b2eaff12 50%,transparent 70%);width:48%;transform:translateX(260%) skewX(-24deg);animation:px-shine 1.8s var(--px-ease) .65s backwards}
+.motion-home .domain-badge-item {animation:px-enter 760ms var(--px-ease) var(--px-delay,0ms) backwards;transition:transform 280ms var(--px-ease),background-color 250ms ease,border-color 250ms ease,box-shadow 250ms ease}
+.motion-home .domain-badge-item:nth-child(1){--px-delay:220ms}.motion-home .domain-badge-item:nth-child(2){--px-delay:300ms}.motion-home .domain-badge-item:nth-child(3){--px-delay:380ms}.motion-home .domain-badge-item:nth-child(4){--px-delay:460ms}.motion-home .domain-badge-item:nth-child(5){--px-delay:540ms}.motion-home .domain-badge-item:nth-child(6){--px-delay:620ms}
+.motion-home .hero-stat-item {animation:px-enter 800ms var(--px-ease) var(--px-delay,420ms) backwards}.motion-home .hero-stat-item:nth-child(2){--px-delay:530ms}.motion-home .hero-stat-item:nth-child(3){--px-delay:640ms}
+/* Every animation is additive and does not control routing, forms, or data. */
+.motion-public .px-revealed {animation:px-enter 740ms var(--px-ease) var(--px-delay,0ms) backwards}
+.motion-public .px-revealed:focus-within {animation:none}
+.motion-home .section-heading h2,.motion-home .it-narrative h2,.motion-service :is(.cctv-section,.digital-section,.realestate-section) h2 {position:relative}
+.motion-home .section-heading h2::after,.motion-home .it-narrative h2::after,.motion-service :is(.cctv-section,.digital-section,.realestate-section) h2::after {content:"";display:block;height:3px;width:56px;background:linear-gradient(90deg,var(--px-blue),var(--px-cyan));border-radius:4px;margin:12px 0 0;transform-origin:left}
+.motion-home .section-heading.center h2::after {margin-inline:auto;transform-origin:center}
+.motion-public h2.px-revealed::after {animation:px-rule 950ms var(--px-ease) 150ms backwards}
+.motion-home .px-revealed:is(.domain-icon-wrap,.workflow-step-num,.domain-badge-icon) {animation:px-icon 700ms var(--px-ease) var(--px-delay,0ms) backwards}
+.motion-home .it-window-mockup {position:relative;overflow:hidden}
+.motion-home .it-window-mockup::after {content:"";position:absolute;inset:0;pointer-events:none;width:36%;background:linear-gradient(110deg,transparent,#62e3ff16,transparent);opacity:0}
+.motion-home .it-window-mockup.px-revealed::after {opacity:1;animation:px-shine 2s var(--px-ease) .3s both}
+.motion-home .code-line.px-revealed {animation-duration:540ms}
+.motion-public :is(.btn,.nav-login-btn,.cctv-back-button,.digital-back-button,.realestate-back-button) {position:relative;overflow:hidden;isolation:isolate}
+.motion-public :is(.btn,.nav-login-btn,.cctv-back-button,.digital-back-button,.realestate-back-button)::after {content:"";position:absolute;inset:0;left:-40%;width:35%;pointer-events:none;background:linear-gradient(90deg,transparent,#ffffff35,transparent);transform:translateX(-160%) skewX(-24deg);z-index:1}
+.motion-public :is(.btn,.nav-login-btn,.cctv-back-button,.digital-back-button,.realestate-back-button):focus-visible::after {animation:px-shine 650ms var(--px-ease)}
+.motion-public .hero-actions a span,.motion-public .overview-arrow,.motion-public .domain-link svg {transition:translate 250ms var(--px-ease)}
+.motion-service :is(.cctv-card,.digital-card,.realestate-card){position:relative;animation:px-enter 750ms var(--px-ease) backwards}
+.motion-service :is(.cctv-divider,.digital-divider,.realestate-divider){background:linear-gradient(90deg,#168cff,#36dff7,#dce7f0);transform-origin:left;animation:px-rule 1s var(--px-ease) .2s backwards}
+.motion-service :is(.cctv-learning-list,.digital-learning-list,.realestate-learning-list) li{transition:transform 280ms var(--px-ease),box-shadow 280ms ease,border-color 280ms ease}
+.motion-service :is(.cctv-career-box,.digital-career-box,.realestate-career-box){transition:border-color 250ms ease,box-shadow 250ms ease}
+.motion-public .footer-col a{transition:color 200ms ease,translate 250ms var(--px-ease);display:inline-block}
+@media(hover:hover) and (pointer:fine){
+ .motion-home .domain-badge-item:hover{transform:translateY(-4px);box-shadow:0 8px 22px #00b8ff18}
+ .motion-home .reveal.visible:is(.domain-card,.it-exposure-card,.internship-card,.why-card,.workflow-step-card):hover {transform:perspective(1000px) translateY(-7px) rotateX(var(--px-rx,0deg)) rotateY(var(--px-ry,0deg));box-shadow:0 18px 42px #0057b51a}
+ .motion-home :is(.domain-card,.it-exposure-card,.internship-card,.why-card){--px-x:50%;--px-y:50%;position:relative}
+ .motion-home :is(.domain-card,.it-exposure-card,.internship-card,.why-card)::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:0;background:radial-gradient(250px circle at var(--px-x) var(--px-y),#168cff13,transparent 75%);transition:opacity 250ms ease}
+ .motion-home :is(.domain-card,.it-exposure-card,.internship-card,.why-card):hover::after{opacity:1}
+ .motion-public :is(.btn,.nav-login-btn,.cctv-back-button,.digital-back-button,.realestate-back-button):hover::after{animation:px-shine 700ms var(--px-ease)}
+ .motion-public .hero-actions a:hover span,.motion-public .domain-badge-item:hover .overview-arrow,.motion-public .domain-link:hover svg{translate:4px 0}
+ .motion-service :is(.cctv-learning-list,.digital-learning-list,.realestate-learning-list) li:hover{transform:translateY(-3px);border-color:#168cff70;box-shadow:0 8px 18px #168cff12}
+ .motion-public .footer-col a:hover{translate:4px 0}
+}
+@media(max-width:860px){.motion-public .nav-menu.open>li{animation:px-menu 370ms var(--px-ease) var(--px-delay,0ms) backwards}.motion-public .nav-menu.open>li:nth-child(2){--px-delay:25ms}.motion-public .nav-menu.open>li:nth-child(3){--px-delay:50ms}.motion-public .nav-menu.open>li:nth-child(4){--px-delay:75ms}.motion-public .nav-menu.open>li:nth-child(5){--px-delay:100ms}.motion-public .nav-menu.open>li:nth-child(6){--px-delay:125ms}.motion-public .nav-menu.open>li:nth-child(7){--px-delay:150ms}.motion-public .nav-menu.open>li:nth-child(8){--px-delay:175ms}}
+@media(max-width:700px){.motion-home .hero-h1 .px-line{animation-duration:650ms}.motion-public .px-revealed{animation-duration:480ms}.motion-home .px-orbit:nth-child(3){display:none}.motion-home .px-atmosphere::before{animation-duration:3s}.motion-home .domain-badge-item,.motion-home .hero-stat-item{animation-duration:520ms}.motion-home .hero-glass-card::after{animation:none;opacity:0}}
+@media(prefers-reduced-motion:reduce){.motion-public *, .motion-public *::before,.motion-public *::after{animation:none!important;transition:none!important}.motion-public .px-line,.motion-public .px-revealed{opacity:1!important;translate:none!important;scale:none!important;clip-path:none!important;rotate:none!important}.motion-home .hero-glass-card{transform:none!important}.motion-home .px-atmosphere{display:none}}

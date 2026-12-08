@@ -59,23 +59,34 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // 3. Scroll Reveal Animations with IntersectionObserver
-  const revealObserver = new IntersectionObserver((entries, observer) => {
-    entries.forEach(entry => {
-      if (entry.isIntersecting) {
+  const revealItems = Array.from(document.querySelectorAll('.reveal'));
+  const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
+  if ('IntersectionObserver' in window && !motionPreference.matches) {
+    const revealObserver = new IntersectionObserver((entries, observer) => {
+      // Stagger only elements entering in the same observer batch, capped at 180ms.
+      let index = 0;
+      entries.forEach(entry => {
+        if (!entry.isIntersecting) return;
+        entry.target.style.setProperty('--ac-delay', `${Math.min(index++ * 45, 180)}ms`);
         entry.target.classList.add('visible');
         observer.unobserve(entry.target);
-      }
+      });
+    }, { threshold: 0, rootMargin: '0px 0px -12px 0px' });
+    revealItems.forEach(el => revealObserver.observe(el));
+    document.body.classList.add('ac-reveal-ready');
+    motionPreference.addEventListener?.('change', () => {
+      if (!motionPreference.matches) return;
+      revealObserver.disconnect();
+      revealItems.forEach(el => el.classList.add('visible'));
+      document.body.classList.remove('ac-reveal-ready');
     });
-  }, {
-    threshold: 0.1,
-    rootMargin: '0px 0px -40px 0px'
-  });
-
-  document.querySelectorAll('.reveal').forEach(el => revealObserver.observe(el));
+  } else {
+    revealItems.forEach(el => el.classList.add('visible'));
+  }
 
   // 4. Hero Background Particle Network Canvas (adaptive, battery-aware)
   const canvas = document.getElementById('heroCanvas');
-  if (canvas && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  if (canvas && 'IntersectionObserver' in window && 'ResizeObserver' in window && !motionPreference.matches && canvas.getContext('2d')) {
     const ctx = canvas.getContext('2d', { alpha: true });
     const parent = canvas.parentElement;
     let width = 0, height = 0, animationFrameId = 0, lastFrame = 0, isVisible = false;
@@ -98,7 +109,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }));
     };
     const draw = (time) => {
-      if (!isVisible) return;
+      if (!isVisible || document.hidden || motionPreference.matches) return;
       animationFrameId = requestAnimationFrame(draw);
       if (time - lastFrame < 33) return; // cap decorative animation near 30 FPS
       lastFrame = time;
@@ -127,10 +138,15 @@ document.addEventListener('DOMContentLoaded', () => {
     resize();
     const resizeObserver = new ResizeObserver(resize);
     resizeObserver.observe(parent);
+    const syncCanvas = () => {
+      cancelAnimationFrame(animationFrameId);
+      if (isVisible && !document.hidden && !motionPreference.matches) animationFrameId = requestAnimationFrame(draw);
+    };
+    document.addEventListener('visibilitychange', syncCanvas);
+    motionPreference.addEventListener?.('change', syncCanvas);
     const visibilityObserver = new IntersectionObserver(entries => {
       isVisible = entries[0]?.isIntersecting === true;
-      cancelAnimationFrame(animationFrameId);
-      if (isVisible) animationFrameId = requestAnimationFrame(draw);
+      syncCanvas();
     }, { threshold: .01 });
     visibilityObserver.observe(parent);
   }

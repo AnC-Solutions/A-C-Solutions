@@ -1,0 +1,57 @@
+/* A&C Motion system — local assets, progressive enhancement, no dependencies. */
+:root{--ac-ease:cubic-bezier(.2,.75,.25,1);--ac-quick:180ms;--ac-normal:340ms;--ac-entrance:560ms;--ac-delay:0ms}
+@keyframes ac-rise{from{opacity:.0;transform:translateY(14px)}to{opacity:1;transform:translateY(0)}}
+@keyframes ac-fade{from{opacity:0}to{opacity:1}}
+@keyframes ac-pop{from{opacity:0;transform:translateY(9px) scale(.98)}to{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes ac-accent{from{opacity:.3;transform:translateX(-5%) scale(.98)}to{opacity:.8;transform:translateX(5%) scale(1.04)}}
+/* Keep content readable if the legacy script fails or JavaScript is disabled. */
+.motion-home .reveal{opacity:1;transform:none;will-change:auto}
+.motion-home.ac-reveal-ready .reveal:not(.visible){opacity:0;transform:translateY(16px)}
+.motion-home.ac-reveal-ready .reveal{transition:opacity var(--ac-entrance) var(--ac-ease),transform var(--ac-entrance) var(--ac-ease);transition-delay:var(--ac-delay)}
+.motion-home.ac-reveal-ready .reveal.visible:focus-within,.motion-home.ac-reveal-ready .reveal:focus-within{opacity:1;transform:none;transition-delay:0ms}
+.motion-home .hero-text.reveal,.motion-home .hero-visual.reveal{opacity:1!important;transform:none!important}
+.motion-home .hero-text>*{animation:ac-rise 640ms var(--ac-ease) both;animation-fill-mode:backwards}
+.motion-home .hero-text>*:nth-child(2){animation-delay:70ms}.motion-home .hero-text>*:nth-child(3){animation-delay:140ms}.motion-home .hero-text>*:nth-child(4){animation-delay:210ms}.motion-home .hero-text>*:nth-child(5){animation-delay:280ms}
+.motion-home .hero-glass-card{animation:ac-pop 730ms var(--ac-ease) 120ms backwards}
+.motion-home .hero-grid-pattern{animation:ac-accent 1100ms var(--ac-ease) backwards}
+.motion-home .hero-h1 .gradient-text{background-size:135% 100%}
+.motion-home .hero-glass-card::before{animation:ac-accent 1200ms var(--ac-ease) backwards}
+.motion-home .domain-card,.motion-home .it-exposure-card,.motion-home .internship-card,.motion-home .why-card,.motion-home .workflow-step-card,.motion-home .about-pillar-card,.motion-home .leadership-card{transition:opacity var(--ac-entrance) var(--ac-ease),transform var(--ac-normal) var(--ac-ease),border-color var(--ac-quick) ease,box-shadow var(--ac-normal) var(--ac-ease);}
+.motion-public .btn,.motion-public .nav-login-btn,.motion-public .domain-link{transition:transform var(--ac-quick) var(--ac-ease),box-shadow var(--ac-normal) var(--ac-ease),background-color var(--ac-quick) ease,color var(--ac-quick) ease,border-color var(--ac-quick) ease}
+.motion-public .btn:active,.motion-public .nav-login-btn:active{transform:scale(.98)}
+.motion-public .ac-scroll-progress{position:fixed;top:0;left:0;width:100%;height:3px;z-index:10000;pointer-events:none;transform:scaleX(0);transform-origin:left;background:linear-gradient(90deg,#1769d2,#16d9ef);box-shadow:0 0 8px #16a6d855}
+.motion-service :is(.cctv-label,.digital-label,.realestate-label,.cctv-title,.digital-title,.realestate-title,.cctv-intro,.digital-intro,.realestate-intro){animation:ac-rise var(--ac-entrance) var(--ac-ease) backwards}
+.motion-service :is(.cctv-title,.digital-title,.realestate-title){animation-delay:70ms}
+.motion-service :is(.cctv-intro,.digital-intro,.realestate-intro){animation-delay:140ms}
+.motion-service .ac-in-view{animation:ac-rise var(--ac-entrance) var(--ac-ease) backwards}
+.motion-auth :is(.auth-card,main.box){animation:ac-pop 480ms var(--ac-ease) backwards}
+.motion-auth .chooser a{animation:ac-rise 420ms var(--ac-ease) var(--ac-delay) backwards;transition:transform var(--ac-normal) var(--ac-ease),box-shadow var(--ac-normal) var(--ac-ease),border-color var(--ac-quick) ease,background-color var(--ac-quick) ease}
+.motion-auth .chooser a:nth-child(2){--ac-delay:65ms}.motion-auth .chooser a:nth-child(3){--ac-delay:130ms}
+.motion-portal .wrap>.hero>div,.motion-portal .wrap>.grid>.stat,.motion-legacy .stats>.stat-card{animation:ac-rise 420ms var(--ac-ease) var(--ac-delay) backwards}
+.motion-portal .grid>.stat:nth-child(2),.motion-legacy .stat-card:nth-child(2){--ac-delay:45ms}.motion-portal .grid>.stat:nth-child(3),.motion-legacy .stat-card:nth-child(3){--ac-delay:90ms}.motion-portal .grid>.stat:nth-child(4),.motion-legacy .stat-card:nth-child(4){--ac-delay:135ms}.motion-legacy .stat-card:nth-child(5){--ac-delay:180ms}.motion-legacy .stat-card:nth-child(6){--ac-delay:225ms}
+.motion-portal .stat,.motion-legacy .stat-card{transition:transform var(--ac-normal) var(--ac-ease),box-shadow var(--ac-normal) var(--ac-ease),border-color var(--ac-quick) ease}
+.motion-portal .stat strong,.motion-legacy .stat-card b{font-variant-numeric:tabular-nums}
+.motion-portal .stat{background-image:linear-gradient(125deg,rgba(11,102,255,.035),transparent 70%)}
+.motion-portal .tabpane:not([hidden])>.pane-heading,.motion-portal .tabpane:not([hidden])>.layout,.motion-portal .tabpane:not([hidden])>.card,.motion-legacy .tab-content{animation:ac-rise 260ms var(--ac-ease) backwards}
+.motion-portal .tabpane:not([hidden])>.layout,.motion-portal .tabpane:not([hidden])>.card{animation-delay:35ms}
+.motion-portal .profile-card{animation:ac-rise 400ms var(--ac-ease) 40ms backwards}
+.motion-portal :is(.btn,.tab,.portal-nav-btn),.motion-legacy :is(button,.admin-tab){transition:transform var(--ac-quick) var(--ac-ease),box-shadow var(--ac-quick) ease,color var(--ac-quick) ease,background-color var(--ac-quick) ease,border-color var(--ac-quick) ease}
+.motion-portal :is(button,.btn):not(:disabled):active,.motion-legacy button:not(:disabled):active{transform:scale(.98)}
+.motion-portal :is(input,select,textarea),.motion-legacy :is(input,select,textarea){transition:border-color var(--ac-quick) ease,box-shadow var(--ac-quick) ease,background-color var(--ac-quick) ease}
+.motion-portal :is(input,select,textarea):focus,.motion-legacy :is(input,select,textarea):focus{border-color:#1769d2;box-shadow:0 0 0 3px #1769d21c}
+.motion-portal .table tbody tr,.motion-legacy tbody tr{transition:background-color var(--ac-quick) ease}
+.motion-portal .notice,.motion-auth :is(.error,.success){animation:ac-rise 220ms var(--ac-ease) backwards}
+.motion-portal .detail-modal:not([hidden]) .detail-backdrop,.motion-public .ac-image-viewer.is-open .ac-image-viewer-backdrop,.motion-portal .employee-image-viewer.is-open .employee-image-viewer-backdrop{animation:ac-fade 180ms ease backwards}
+.motion-portal .detail-modal:not([hidden]) .detail-dialog,.motion-public .ac-image-viewer.is-open .ac-image-viewer-image,.motion-portal .employee-image-viewer.is-open .employee-image-viewer-image{animation:ac-pop 280ms var(--ac-ease) backwards}
+/* Animate the image, not its fixed-position close button or container. */
+.motion-portal .placeholder svg{color:#64748b;flex:none}
+.motion-public :focus-visible,.motion-portal :focus-visible,.motion-auth :focus-visible,.motion-legacy :focus-visible{outline:2px solid #168fe8;outline-offset:3px}
+@media(hover:hover) and (pointer:fine){
+ .motion-home .reveal.visible:is(.domain-card,.it-exposure-card,.internship-card,.why-card,.workflow-step-card):hover{transform:translateY(-4px);transition-delay:0ms}
+ .motion-portal .stat:hover,.motion-legacy .stat-card:hover{transform:translateY(-3px);border-color:#b9d3f7;box-shadow:0 12px 24px #0b1a3512}
+ .motion-portal .btn:not(:disabled):hover{box-shadow:0 4px 12px #0b1a3518}
+ .motion-portal .tab:not(.active):hover,.motion-portal .portal-nav-btn:not(.active):hover{background:#edf5ff;color:#0b66ff;border-color:#cfe0ff}
+ .motion-portal .table tbody tr:hover,.motion-legacy tbody tr:hover{background-color:#f2f7ff}
+}
+@media(max-width:700px){:root{--ac-entrance:380ms;--ac-normal:240ms}.motion-home .hero-text>*{animation-duration:420ms}.motion-home .hero-glass-card{animation-duration:420ms}.motion-home .hero-grid-pattern,.motion-home .hero-glass-card::before{animation:none}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto!important}.motion-home.ac-reveal-ready .reveal{opacity:1!important;transform:none!important}.motion-home *, .motion-service *, .motion-auth *, .motion-portal *, .motion-legacy *, .motion-public *::before,.motion-public *::after{animation:none!important;transition:none!important}.motion-public .ac-scroll-progress{display:none}}

@@ -542,10 +542,15 @@ function dailySheet(dailyRows, dateStr, category) {
   };
 }
 
-async function fetchUsers({ category, employeeId }) {
+async function fetchUsers({ category, employeeId, employeeIds }) {
   const cat = normalizeCategory(category);
   let query = { role: 'employee' };
-  if (employeeId) {
+  if (employeeIds !== undefined) {
+    // Internal caller supplies a resolved, authorized ID allowlist, never a query parameter.
+    if (!Array.isArray(employeeIds)) throw new Error('Invalid report scope.');
+    query._id = { $in: employeeIds };
+    if (employeeId) query._id.$eq = employeeId;
+  } else if (employeeId) {
     const single = await User.findOne({ _id: employeeId, role: 'employee' }).lean();
     if (!single) return [];
     return [single];
@@ -570,7 +575,7 @@ async function buildMonthlyReport(options) {
   const opts = options || {};
   const monthYear = parseMonthYear(opts);
   const category = normalizeCategory(opts.category);
-  const users = await fetchUsers({ category, employeeId: opts.employeeId || opts.userId });
+  const users = await fetchUsers({ category, employeeId: opts.employeeId || opts.userId, employeeIds: opts.employeeIds });
   if (!users.length) throw Object.assign(new Error('No employee records found for this selection.'), { status: 404 });
   const ids = users.map(u => u._id);
   const [attendance, holidays, leaves] = await Promise.all([
@@ -603,7 +608,7 @@ async function buildDailyReport(options) {
   const dateStr = String(opts.date || todayIST()).trim();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) throw Object.assign(new Error('Date must be in YYYY-MM-DD format.'), { status: 400 });
   const category = normalizeCategory(opts.category);
-  const users = await fetchUsers({ category, employeeId: opts.employeeId || opts.userId });
+  const users = await fetchUsers({ category, employeeId: opts.employeeId || opts.userId, employeeIds: opts.employeeIds });
   if (!users.length) throw Object.assign(new Error('No employee records found for this selection.'), { status: 404 });
   const ids = users.map(u => u._id);
   const [attendance, holidays, leaves] = await Promise.all([

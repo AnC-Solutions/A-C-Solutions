@@ -133,6 +133,8 @@ app.use('/api/contact', contactRoutes);
 app.use('/api/enquiries', enquiryRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/workspace', workspaceRoutes);
+app.use('/api/workspace-admin/access-management', require('./routes/accessManagementRoutes'));
+app.use('/api/management', require('./routes/delegatedManagementRoutes'));
 app.use('/api/workspace-admin', workspaceAdminRoutes);
 
 app.post('/api/register', registerLimiter, authController.register);
@@ -160,6 +162,7 @@ app.get('/admin-login', (req,res)=>res.sendFile(path.join(publicDir,'admin-login
 app.get('/admin-workspace', requireAuth, requireAdmin, (req,res)=>res.sendFile(path.join(publicDir,'admin-workspace.html')));
 app.get('/employee', requireAuth, (req,res)=> req.user.role==='employee' ? res.sendFile(path.join(publicDir,'employee.html')) : res.redirect('/login.html'));
 app.get('/intern', requireAuth, (req,res)=> req.user.role==='employee' && req.user.employeeType==='intern' ? res.sendFile(path.join(publicDir,'employee.html')) : res.redirect('/login.html'));
+app.get('/management', requireAuth, (req,res)=> req.user.role==='employee' ? res.sendFile(path.join(publicDir,'management.html')) : res.redirect('/login.html'));
 app.get('/client', requireAuth, (req,res)=> req.user.role==='client' ? res.sendFile(path.join(publicDir,'client.html')) : res.redirect('/login.html'));
 
 app.use('/api/*', (req, res) => res.status(404).json({ success:false, message:`API endpoint not found: ${req.method} ${req.originalUrl}` }));

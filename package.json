@@ -6,7 +6,8 @@
     "start": "node server.js",
     "dev": "node server.js",
     "create-admin": "node scripts/create-admin.js",
-    "test": "node tests/api.test.js && node tests/attendance-email.test.js"
+    "test": "node tests/api.test.js && node tests/attendance-email.test.js",
+    "test:access": "node --test tests/access-management.test.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

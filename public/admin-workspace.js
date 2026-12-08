@@ -387,7 +387,7 @@
     $('#attFormCheckOut').value=a.checkOut?new Date(a.checkOut).toLocaleTimeString('en-GB',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit'}):'';
     form.elements.note.value=a.note||'';
     const submit=form.querySelector('button[type="submit"]'); if(submit)submit.textContent='Update Attendance';
-    form.scrollIntoView({behavior:'smooth',block:'center'});
+    form.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'center'});
   }
 
   async function saveAttendanceSettings(event){
@@ -565,7 +565,7 @@
     $('#employeeCancel').hidden = false;
     form.elements.password.required = false;
     window.showAdminTab('employees');
-    form.scrollIntoView({behavior:'smooth', block:'center'});
+    form.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth', block:'center'});
   };
 
   window.editClient = function(id) {
@@ -589,13 +589,13 @@
     $('#clientSubmit').textContent = 'Save Client Changes';
     $('#clientCancel').hidden = false;
     window.showAdminTab('clients');
-    form.scrollIntoView({behavior:'smooth', block:'center'});
+    form.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth', block:'center'});
   };
 
   window.editIntern=function(id){window.editEmployee(id);};
   window.deleteIntern=function(id){window.deleteEmployee(id);};
   async function saveHoliday(event){event.preventDefault();const form=event.currentTarget;const id=form.dataset.editId;const payload=formObject(form);try{const method=id?'PATCH':'POST';const url=id?'/api/workspace-admin/holidays/'+encodeURIComponent(id):'/api/workspace-admin/holidays';await api(url,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});note(id?'Holiday updated successfully.':'Holiday declared successfully.',true);form.reset();form.dataset.editId='';$('#holidayCancel').hidden=true;await loadHolidays();await loadOverview();window.showAdminTab('holidays');}catch(e){note(e.message)}}
-  window.editHoliday=function(id){const h=holidays.find(x=>String(x._id)===String(id));const f=$('#holidayForm');if(!h||!f)return;f.dataset.editId=id;f.elements.date.value=h.date;f.elements.name.value=h.name;f.elements.appliesTo.value=h.appliesTo;$('#holidayCancel').hidden=false;window.showAdminTab('holidays');f.scrollIntoView({behavior:'smooth',block:'center'});};
+  window.editHoliday=function(id){const h=holidays.find(x=>String(x._id)===String(id));const f=$('#holidayForm');if(!h||!f)return;f.dataset.editId=id;f.elements.date.value=h.date;f.elements.name.value=h.name;f.elements.appliesTo.value=h.appliesTo;$('#holidayCancel').hidden=false;window.showAdminTab('holidays');f.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'center'});};
   window.deleteHoliday=async function(id){if(!confirm('Delete this holiday?'))return;try{await api('/api/workspace-admin/holidays/'+encodeURIComponent(id),{method:'DELETE'});note('Holiday deleted.',true);await loadHolidays();await loadOverview();}catch(e){note(e.message)}};
   window.deleteEmployee = async function(id) {
     const employee = employees.find(x => x.id === id);
@@ -835,7 +835,7 @@
     $('#employeeForm')?.addEventListener('submit', createEmployee);
     $('#holidayForm')?.addEventListener('submit', saveHoliday);
     $('#holidayCancel')?.addEventListener('click',()=>{const f=$('#holidayForm');f.reset();f.dataset.editId='';$('#holidayCancel').hidden=true;});
-    $('#addInternBtn')?.addEventListener('click',()=>{resetEmployeeForm();if($('#employeeForm')?.elements.employeeType)$('#employeeForm').elements.employeeType.value='intern';window.showAdminTab('employees');$('#employeeForm')?.scrollIntoView({behavior:'smooth',block:'center'});});
+    $('#addInternBtn')?.addEventListener('click',()=>{resetEmployeeForm();if($('#employeeForm')?.elements.employeeType)$('#employeeForm').elements.employeeType.value='intern';window.showAdminTab('employees');$('#employeeForm')?.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'center'});});
     $('#employeeScheduleEnabled')?.addEventListener('change', syncEmployeeScheduleUI);
     $('#employeeBulkForm')?.addEventListener('submit', bulkImportEmployees);
     setupEmployeeDropZone();
