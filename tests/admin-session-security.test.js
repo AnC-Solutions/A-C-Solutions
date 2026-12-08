@@ -1,0 +1,15 @@
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const {adminAccountAllowed, adminCredentialTag, sessionAllowed} = require('../src/utils/adminSessionSecurity');
+const secret = 'test-key-not-production';
+const admin = {_id:'1', role:'admin', username:'newadmin', email:'admin@andsolutions.com', passwordHash:'hash1'};
+const token = {act:adminCredentialTag(admin,secret)};
+const strict = {ADMIN_SINGLE_ACCOUNT:'true', ADMIN_USERNAME:'newadmin'};
+test('current admin session works',()=>assert.equal(sessionAllowed(admin,token,secret,strict),true));
+test('legacy admin session fails',()=>assert.equal(sessionAllowed(admin,{},secret,{}),false));
+test('changed password invalidates old token',()=>assert.equal(sessionAllowed({...admin,passwordHash:'hash2'},token,secret,{}),false));
+test('changed username invalidates old token',()=>assert.equal(sessionAllowed({...admin,username:'changed'},token,secret,{}),false));
+test('other admin blocked only in single-account mode',()=>{const other={...admin,_id:'2',email:'other@example.com',username:'other'};assert.equal(adminAccountAllowed(other,strict),false);assert.equal(adminAccountAllowed(other,{}),true);assert.equal(sessionAllowed(other,{act:adminCredentialTag(other,secret)},secret,strict),false)});
+test('employee sessions unaffected',()=>assert.equal(sessionAllowed({role:'employee'}, {},secret,strict),true));
+test('malformed tags blocked',()=>{for(const act of [null,'x',123,'a'.repeat(64)])assert.equal(sessionAllowed(admin,{act},secret,{}),false)});
+test('custom target email works',()=>assert.equal(adminAccountAllowed({...admin,email:'custom@example.com'},{...strict,ADMIN_SYNC_TARGET_EMAIL:'CUSTOM@example.com'}),true));

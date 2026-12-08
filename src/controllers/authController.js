@@ -1,5 +1,6 @@
 const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
+const { adminAccountAllowed, adminCredentialTag } = require('../utils/adminSessionSecurity');
 const bcrypt = require('bcryptjs');
 const User = require('../models/User');
 const LoginLog = require('../models/LoginLog');
@@ -13,7 +14,8 @@ function signToken(user, sessionId) {
       id: user._id.toString(),
       username: user.username,
       role: user.role,
-      sid: sessionId
+      sid: sessionId,
+      ...(user.role === 'admin' ? { act: adminCredentialTag(user, environment.jwtSecret) } : {})
     },
     environment.jwtSecret,
     { expiresIn: environment.jwtExpiresIn }
@@ -204,7 +206,7 @@ async function login(req, res, next) {
     const isValid = await bcrypt.compare(password, user ? user.passwordHash : fallbackHash);
 
     const portalMismatch = requestedRole === 'intern' ? (!user || user.role !== 'employee' || user.employeeType !== 'intern') : requestedRole === 'employee' ? (!user || user.role !== 'employee' || user.employeeType === 'intern') : (requestedRole && (!user || user.role !== requestedRole));
-    if (!user || !isValid || portalMismatch) {
+    if (!user || !isValid || portalMismatch || !adminAccountAllowed(user) || (user.role === 'admin' && Buffer.byteLength(password, 'utf8') > 72)) {
       await LoginLog.create({
         userId: user ? user._id : null,
         username: user ? user.username : identifier,

@@ -38,7 +38,7 @@ async function connectDatabase() {
 
     // Run auto-migration of legacy JSON data and default admin creation
     await migrateLegacyData();
-    if (process.env.ADMIN_SYNC_CREDENTIALS === 'true') {
+    if (process.env.ADMIN_SYNC_CREDENTIALS === 'true' || process.env.ADMIN_SINGLE_ACCOUNT === 'true') {
       // Rotation is explicit and must never seed another admin on failure.
       const status = await syncAdminCredentials(User);
       logger.info(`Admin credential sync: ${status}`);

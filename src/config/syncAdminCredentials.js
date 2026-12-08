@@ -1,6 +1,6 @@
 // Explicitly enabled by the service operator; never changes non-admin accounts.
 async function syncAdminCredentials(User, env = process.env) {
-  if (env.ADMIN_SYNC_CREDENTIALS !== 'true') return 'disabled';
+  if (env.ADMIN_SYNC_CREDENTIALS !== 'true' && env.ADMIN_SINGLE_ACCOUNT !== 'true') return 'disabled';
   if (!env.MONGODB_URI) throw new Error('Admin sync requires an explicit MONGODB_URI.');
   const username = String(env.ADMIN_USERNAME || '').trim().toLowerCase();
   const password = String(env.ADMIN_PASSWORD || '');

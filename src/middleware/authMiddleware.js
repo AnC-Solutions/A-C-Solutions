@@ -1,6 +1,7 @@
 const jwt = require('jsonwebtoken');
 const environment = require('../config/environment');
 const User = require('../models/User');
+const { sessionAllowed } = require('../utils/adminSessionSecurity');
 
 async function requireAuth(req, res, next) {
   let token = null;
@@ -43,6 +44,10 @@ async function requireAuth(req, res, next) {
       });
     }
 
+    if (!sessionAllowed(user, decoded, environment.jwtSecret)) {
+      res.clearCookie(environment.sessionCookieName, { path: '/', httpOnly: true, secure: environment.isProduction || environment.cookieSameSite === 'none', sameSite: environment.cookieSameSite });
+      return res.status(401).json({ success: false, message: 'Administrator credentials changed or access revoked. Please sign in again.' });
+    }
     req.user = user;
     next();
   } catch (err) {
@@ -71,7 +76,7 @@ async function optionalAuth(req, res, next) {
   try {
     const decoded = jwt.verify(token, environment.jwtSecret);
     const user = await User.findById(decoded.sub || decoded.id);
-    if (user && user.isActive) {
+    if (user && user.isActive && sessionAllowed(user, decoded, environment.jwtSecret)) {
       req.user = user;
     }
   } catch {
