@@ -52,6 +52,35 @@ router.get('/people',run(async(req,res)=>{
   const people=await User.find(req.scopeFilter).select(directoryFields).sort({name:1}).lean();
   res.json({success:true,people});
 }));
+// Bulk read-only overview: derive every employee ID from the current server-side grant.
+// Write permissions never imply permission to read the corresponding records.
+const overviewTools={profile:['people.view','people.edit'],shift:['shift.view','shift.edit'],attendance:['attendance.view','attendance.mark','attendance.correct'],leave:['leave.view','leave.approve','leave.reject'],performance:['performance.view','performance.write']};
+const pick=(obj,fields)=>Object.fromEntries(fields.split(' ').filter(k=>obj[k]!==undefined).map(k=>[k,obj[k]]));
+router.get('/overview/:tool',run(async(req,res)=>{
+  const tool=req.params.tool;
+  if(!Object.hasOwn(overviewTools,tool)||!overviewTools[tool].some(k=>hasPermission(req.grant,k)))return deny(res);
+  const readable=hasPermission(req.grant,overviewTools[tool][0]);
+  const selectedDate=req.query.date===undefined?today():req.query.date;
+  if(tool==='attendance'&&readable&&!validDate(selectedDate))throw fail(400,'Invalid date.');
+  const extra=readable?(tool==='profile'?'email phone':tool==='shift'?shiftFields:''):'';
+  const fields='_id '+directoryFields+(extra?' '+extra:'');
+  const people=(await User.find(req.scopeFilter).select(fields).sort({name:1,_id:1}).lean()).map(p=>pick(p,fields));
+  const ids=people.map(p=>p._id);
+  const summaries=new Map();
+  if(readable&&ids.length){
+    if(tool==='attendance'){
+      const rows=await Attendance.find({employee:{$in:ids},date:selectedDate}).select('employee date status sessions checkIn checkOut creditedWorkingSeconds attendanceFraction').lean();
+      for(const row of rows)summaries.set(String(row.employee),pick(row,'date status sessions checkIn checkOut creditedWorkingSeconds attendanceFraction'));
+    }else if(tool==='leave'){
+      const rows=await Leave.aggregate([{$match:{employee:{$in:ids},status:'pending'}},{$group:{_id:'$employee',pending:{$sum:1}}}]);
+      for(const row of rows)summaries.set(String(row._id),{pending:row.pending});
+    }else if(tool==='performance'){
+      const rows=await Performance.aggregate([{$match:{employee:{$in:ids}}},{$sort:{reviewDate:-1,_id:-1}},{$group:{_id:'$employee',reviewDate:{$first:'$reviewDate'},overallScore:{$first:'$overallScore'}}}]);
+      for(const row of rows)summaries.set(String(row._id),pick(row,'reviewDate overallScore'));
+    }
+  }
+  res.json({success:true,readable,date:tool==='attendance'&&readable?selectedDate:null,rows:people.map(person=>({person,summary:readable?(summaries.get(String(person._id))||(tool==='leave'?{pending:0}:null)):null}))});
+}));
 router.get('/people/:id',permit('people.view'),target,(req,res)=>{
   const {_id,name,employeeId,department,designation,employeeType,email,phone}=req.target;
   res.json({success:true,person:{_id,name,employeeId,department,designation,employeeType,email,phone}});

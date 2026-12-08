@@ -3,12 +3,13 @@
 const $=id=>document.getElementById(id),base='/api/management';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const api=async(path,options={})=>{const r=await fetch(base+path,{credentials:'include',cache:'no-store',...options});const d=await r.json();if(!r.ok)throw Object.assign(Error(d.message||'Request failed'),{status:r.status});return d;};
-let access=null,people=[],selected='',active='',generation=0,checking=false,writing=false;
+let access=null,people=[],selected='',active='',generation=0,checking=false,writing=false,overviewDate=todaySafe();
+function todaySafe(){const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());const v=t=>parts.find(p=>p.type===t).value;return `${v('year')}-${v('month')}-${v('day')}`;}
 const has=k=>access?.permissions.includes(k);
 const menu=[['profile','Employee profile',['people.view','people.edit']],['shift','Shift schedule',['shift.view','shift.edit']],['attendance','Attendance',['attendance.view','attendance.mark','attendance.correct']],['leave','Leave requests',['leave.view','leave.approve','leave.reject']],['performance','Performance',['performance.view','performance.write']],['report','Excel reports',['attendance.export']]];
 const tools=()=>menu.filter(t=>t[2].some(has));
 const status=(message,ok=false)=>{$('dmStatus').textContent=message;$('dmStatus').className=message?'notice '+(ok?'success':'danger'):'';};
-const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata'}).format(new Date());
+const today=todaySafe;
 const fmt=v=>v?new Date(v).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}):'—';
 const date=v=>v?String(v).slice(0,10):'—';
 const path=()=>'/people/'+encodeURIComponent(selected);
@@ -16,15 +17,40 @@ const input=(label,name,type='text',value='',extra='')=>`<label>${esc(label)}<in
 const form=(id,body,button)=>`<form id="${id}" class="form-grid">${body}<div class="full"><button type="submit" class="btn btn-blue">${esc(button)}</button></div></form>`;
 const table=(head,rows)=>`<div class="am-table"><table class="table"><thead><tr>${head.map(x=>`<th>${esc(x)}</th>`).join('')}</tr></thead><tbody>${rows.length?rows.map(r=>`<tr>${r.map(x=>`<td>${x}</td>`).join('')}</tr>`).join(''):`<tr><td colspan="${head.length}">No records found.</td></tr>`}</tbody></table></div>`;
 const rowText=r=>r.map(esc);
-const label=p=>`${p.name} · ${p.employeeId||'No ID'} · ${p.department||'No department'}`;
-function updatePeople(){const q=$('dmSearch').value.toLowerCase();const filtered=people.filter(p=>label(p).toLowerCase().includes(q));$('dmPerson').innerHTML=filtered.map(p=>`<option value="${esc(p._id)}">${esc(label(p))}</option>`).join('');if(!filtered.some(p=>p._id===selected))selected=filtered[0]?._id||'';$('dmPerson').value=selected;}
-function clear(msg){generation++;access=null;people=[];selected='';active='';$('dmContent').hidden=true;$('dmPanel').replaceChildren();$('dmPerson').replaceChildren();status(msg);}
+const label=p=>[p.name,p.employeeId,p.department,p.designation,p.employeeType].filter(Boolean).join(' · ');
+function filterOverview(){const q=$('dmSearch').value.trim().toLowerCase();let count=0;document.querySelectorAll('#dmPanel tr[data-search]').forEach(row=>{row.hidden=!row.dataset.search.toLowerCase().includes(q);if(!row.hidden)count++;});const total=$('dmVisible');if(total)total.textContent=`${count} of ${document.querySelectorAll('#dmPanel tr[data-search]').length} employees shown`;const empty=$('dmNoMatches');if(empty)empty.hidden=count>0;}
+function clear(msg){generation++;access=null;people=[];selected='';active='';$('dmContent').hidden=true;$('dmPanel').replaceChildren();status(msg);}
 function renderMenu(){$('dmMenu').innerHTML=tools().map(([k,l])=>`<button type="button" class="btn btn-light ${active===k?'active':''}" data-tool="${k}">${esc(l)}</button>`).join('');}
-async function refresh(force=false){if(checking)return;checking=true;try{const a=await api('/access');if(!a.enabled){clear('Management access is not enabled. Contact your administrator if access is required.');return;}const changed=JSON.stringify(access)!==JSON.stringify(a);if(!force&&!changed)return;generation++;$('dmPanel').replaceChildren();access=a;const d=await api('/people');people=d.people;$('dmContent').hidden=false;$('dmScope').textContent=`${people.length} authorized employees · ${a.scope==='all'?'All active employees':a.scope==='department'?'Department scope':'Selected employees'}`;updatePeople();if(!tools().some(t=>t[0]===active))active=tools()[0]?.[0]||'';status('');renderMenu();await render();}catch(e){clear(e.message);}finally{checking=false;}}
+async function refresh(force=false){if(checking)return;checking=true;try{const a=await api('/access');if(!a.enabled){clear('Management access is not enabled. Contact your administrator if access is required.');return;}const d=await api('/people');const changed=JSON.stringify(access)!==JSON.stringify(a)||JSON.stringify(people)!==JSON.stringify(d.people);if(!force&&!changed)return;generation++;$('dmPanel').replaceChildren();access=a;people=d.people;if(!people.some(p=>p._id===selected))selected='';$('dmContent').hidden=false;$('dmScope').textContent=`${people.length} authorized employees · ${a.scope==='all'?'All active employees':a.scope==='department'?'Department scope':'Selected employees'}`;if(!tools().some(t=>t[0]===active)){active=tools()[0]?.[0]||'';selected='';}status('');renderMenu();await render();}catch(e){clear(e.message);}finally{checking=false;}}
 function listen(id,handler){const f=$(id);if(!f)return;f.onsubmit=async e=>{e.preventDefault();if(writing)return;writing=true;const token=generation;const btn=f.querySelector('button[type=submit]');btn.disabled=true;try{const data=await handler(new FormData(f));if(token===generation){status(data?.message||'Saved successfully.',true);await render();}}catch(e){if(e.status===403||e.status===401){clear(e.message);refresh(true);}else if(token===generation)status(e.message);}finally{writing=false;btn.disabled=false;}};}
 const send=(p,data,method='POST')=>api(p,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
-async function render(){const token=++generation,key=active,id=selected,p=path(),panel=$('dmPanel');panel.innerHTML='<p class="muted">Loading…</p>';const show=html=>{if(token!==generation)return false;panel.innerHTML=html;return true;};if(!access){panel.replaceChildren();return;}if(!id&&key!=='report'){show('<h2>No authorized employees</h2><p>Ask your administrator to assign employees.</p>');return;}
-try{
+async function overview(key,show){
+  const d=await api('/overview/'+encodeURIComponent(key)+(key==='attendance'?'?date='+encodeURIComponent(overviewDate):''));
+  const rows=d.rows;const title=menu.find(t=>t[0]===key)?.[1]||'Employees';
+  const heads=['Employee','ID','Department','Designation'];
+  if(d.readable){if(key==='profile')heads.push('Category','Email','Phone');if(key==='shift')heads.push('Schedule','Check-in (IST)','Check-out (IST)','Required hours');if(key==='attendance')heads.push('Status','First check-in','Last check-out');if(key==='leave')heads.push('Pending requests');if(key==='performance')heads.push('Latest score','Review date');}
+  heads.push('Action');
+  const canEdit=menu.find(t=>t[0]===key)?.[2].slice(1).some(has);
+  const renderRow=({person:p,summary:s})=>{
+    const cells=[p.name,p.employeeId,p.department,p.designation];
+    if(d.readable){
+      if(key==='profile')cells.push(p.employeeType,p.email,p.phone);
+      if(key==='shift')cells.push(p.attendanceScheduleEnabled===false?'Flexible':'Fixed',p.checkInTime,p.checkOutTime,p.requiredDailyHours);
+      if(key==='attendance'){const sessions=s?.sessions||[];const ordered=[...sessions].sort((a,b)=>new Date(a.checkIn)-new Date(b.checkIn));cells.push(s?.status||'No record',fmt(ordered[0]?.checkIn||s?.checkIn),fmt(ordered.length?ordered.at(-1)?.checkOut:s?.checkOut));}
+      if(key==='leave')cells.push(s?.pending??0);
+      if(key==='performance')cells.push(s?.overallScore??'—',fmt(s?.reviewDate));
+    }
+    return `<tr data-search="${esc(label(p))}">${cells.map(v=>`<td>${esc(v??'—')}</td>`).join('')}<td><button type="button" class="btn btn-light am-open" data-person="${esc(p._id)}">${canEdit?'Manage':'View details'}</button></td></tr>`;
+  };
+  const toolbar=key==='attendance'&&d.readable?`<label class="am-date">Attendance date (IST)<input id="dmOverviewDate" type="date" value="${esc(d.date)}"></label>`:'';
+  const hint=key==='attendance'&&d.readable?'Daily records for all authorized employees. No record is not the same as absent.':key==='leave'&&d.readable?'Pending request counts for all authorized employees. Open a row to review requests.':key==='performance'&&d.readable?'Latest review for each authorized employee.':!d.readable?'Your administrator has enabled actions but not permission to view records. Open an employee to use your authorized actions.':'Open any employee to view details or make permitted changes.';
+  if(!show(`<div class="am-overview-head"><div><h2>${esc(title)} — all authorized employees</h2><p class="muted">${esc(hint)}</p></div>${toolbar}</div><p class="am-count" id="dmVisible" aria-live="polite"></p><div class="am-table am-roster"><table class="table"><thead><tr>${heads.map(h=>`<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.map(renderRow).join('')}</tbody></table></div><p id="dmNoMatches" class="muted" hidden>No matching authorized employees.</p>`))return;
+  filterOverview();
+  const dateField=$('dmOverviewDate');if(dateField)dateField.onchange=()=>{if(!dateField.value)return;overviewDate=dateField.value;render();};
+  $('dmPanel').querySelectorAll('[data-person]').forEach(b=>b.onclick=()=>{if(writing)return;selected=b.dataset.person;status('');render();});
+}
+async function render(){const token=++generation,key=active,id=selected,p=path(),panel=$('dmPanel');panel.innerHTML='<p class="muted">Loading…</p>';const show=html=>{if(token!==generation)return false;panel.innerHTML=(id&&key!=='report'?`<div class="am-detail-head"><button type="button" id="dmBack" class="btn btn-light">← All authorized employees</button><strong>${esc(people.find(x=>x._id===id)?.name||'Employee')}</strong></div>`:'')+html;const back=$('dmBack');if(back)back.onclick=()=>{if(writing)return;selected='';status('');render();};return true;};if(!access){panel.replaceChildren();return;}try{
+if(!id&&key!=='report'&&key){await overview(key,show);return;}
 if(key==='profile'){
   let data=people.find(x=>x._id===id)||{};if(has('people.view'))data=(await api(p)).person;
   const profile=has('people.view')?table(['Field','Value'],Object.entries({Name:data.name,'Employee ID':data.employeeId,Department:data.department,Designation:data.designation,Category:data.employeeType,Email:data.email,Phone:data.phone}).map(rowText)):'';
@@ -65,6 +91,6 @@ if(key==='profile'){
   const f=$('dmReport');f.onsubmit=async e=>{e.preventDefault();if(writing)return;writing=true;try{const month=new FormData(f).get('month');const r=await fetch(base+'/reports/monthly.xlsx?month='+encodeURIComponent(month),{credentials:'include',cache:'no-store'});if(!r.ok){const d=await r.json();throw Object.assign(Error(d.message),{status:r.status});}const blob=await r.blob();if(token!==generation)return;const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`Scoped_Attendance_${month}.xlsx`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);status('Excel downloaded.',true);}catch(e){if(e.status===403||e.status===401){clear(e.message);refresh(true);}else if(token===generation)status(e.message);}finally{writing=false;}};
 }else show('<h2>No available permissions</h2>');
 }catch(e){if(token!==generation)return;if(e.status===401||e.status===403){clear(e.message);return;}show(`<p class="notice danger">${esc(e.message)}</p>`);}}
-$('dmMenu').onclick=e=>{const b=e.target.closest('button[data-tool]');if(!b||writing)return;active=b.dataset.tool;status('');renderMenu();render();};$('dmPerson').onchange=()=>{selected=$('dmPerson').value;status('');render();};$('dmSearch').oninput=()=>{const old=selected;updatePeople();if(old!==selected)render();};$('dmRefresh').onclick=()=>refresh(true);$('dmLogout').onclick=async()=>{try{await fetch('/api/logout',{method:'POST',credentials:'include'});}finally{location.href='/login';}};
+$('dmMenu').onclick=e=>{const b=e.target.closest('button[data-tool]');if(!b||writing)return;active=b.dataset.tool;selected='';status('');renderMenu();render();};$('dmSearch').oninput=filterOverview;$('dmRefresh').onclick=()=>refresh(true);$('dmLogout').onclick=async()=>{try{await fetch('/api/logout',{method:'POST',credentials:'include'});}finally{location.href='/login';}};
 refresh(true);setInterval(()=>refresh(),15000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
 })();
