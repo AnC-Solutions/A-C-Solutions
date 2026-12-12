@@ -1,5 +1,6 @@
 'use strict';
 const express=require('express');
+const {approveHalfDay,isHalfLeave,credit,istDate,nextDate}=require('../utils/leaveAttendance');
 const User=require('../models/User');
 const Grant=require('../models/AccessGrant');
 const Audit=require('../models/ManagementAudit');
@@ -95,7 +96,7 @@ router.get('/leaves',permit('leave.view'),run(async(req,res)=>{
   const pageSize=25,total=counts[filter],pages=Math.max(1,Math.ceil(total/pageSize)),page=Math.min(Number(rawPage),pages);
   const query=filter==='all'?{...scoped,status:{$in:statuses}}:{...scoped,status:filter};
   const order=filter==='pending'?1:-1;
-  const leaveFields='_id employee type fromDate toDate reason status adminNote reviewedAt createdAt';
+  const leaveFields='_id employee type fromDate toDate shiftDate fromTime toTime reason status adminNote reviewedAt createdAt';
   const leaves=await Leave.find(query).select(leaveFields).sort({createdAt:order,_id:order}).skip((page-1)*pageSize).limit(pageSize).lean();
   const rows=leaves.filter(r=>byId.has(String(r.employee))).map(r=>({person:byId.get(String(r.employee)),request:pick(r,leaveFields.replace(' employee',''))}));
   res.json({success:true,counts,page,pages,pageSize,total,rows});
@@ -128,7 +129,7 @@ router.post('/people/:id/attendance/status',permit('attendance.mark'),target,run
   const {date,status,note=''}=req.body;
   if(!validDate(date)||date>today()||!['present','late','absent','half-day'].includes(status)||!text(note,1000)||!note.trim())throw fail(400,'Select a valid past/today date, attendance status and correction reason.');
   const before=await Attendance.findOne({employee:req.target._id,date}).lean();
-  if(before&&['leave','holiday'].includes(before.status))throw fail(409,'Leave and holiday records must be handled by the administrator.');
+  if(before&&(['leave','holiday'].includes(before.status)||isHalfLeave(before)))throw fail(409,'Leave and holiday records must be handled by the administrator.');
   if(before&&((before.sessions||[]).some(s=>s.checkIn&&!s.checkOut)||(before.checkIn&&!before.checkOut&&!(before.sessions||[]).length)))throw fail(409,'An active work session cannot be changed.');
   if(status==='absent'&&before&&(before.checkIn||(before.sessions||[]).length))throw fail(409,'Cannot mark absent when work sessions exist. Contact admin.');
   const patch={status,note:note.trim()};
@@ -141,15 +142,15 @@ router.post('/people/:id/attendance/status',permit('attendance.mark'),target,run
 }));
 router.post('/people/:id/attendance/times',permit('attendance.correct'),target,run(async(req,res)=>{
   const {date,checkIn,checkOut,note}=req.body;
-  const iso=v=>typeof v==='string'&&validDate(v.slice(0,10))&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?\+05:30$/.test(v)&&Number.isFinite(Date.parse(v));
-  if(!validDate(date)||date>today()||!iso(checkIn)||!iso(checkOut)||checkIn.slice(0,10)!==date||!text(note,1000)||!note.trim())throw fail(400,'Enter valid IST times and a correction reason.');
+  const iso=v=>typeof v==='string'&&validDate(v.slice(0,10))&&/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{3})?\+05:30$/.test(v)&&Number.isFinite(Date.parse(v));
+  if(!validDate(date)||date>today()||!iso(checkIn)||!iso(checkOut)||![date,nextDate(date)].includes(istDate(checkIn))||!text(note,1000)||!note.trim())throw fail(400,'Enter valid IST times and a correction reason.');
   const ci=new Date(checkIn),co=new Date(checkOut),seconds=Math.floor((co-ci)/1000);
   if(seconds<=0||seconds>86400||co>new Date())throw fail(400,'Check-out must be after check-in, in the past, and within 24 hours.');
   const before=await Attendance.findOne({employee:req.target._id,date}).lean();
   if(!before||!['present','late','half-day'].includes(before.status)||(before.sessions||[]).length>1||(before.sessions||[]).some(s=>!s.checkOut)||(before.checkIn&&!before.checkOut&&!(before.sessions||[]).length))throw fail(409,'Only existing non-active single-session attendance can be corrected here. Contact admin for other cases.');
   await mutate(req,'attendance.correct',{date,checkIn,checkOut},async()=>{
     const session={...(before.sessions?.[0]||{}),checkIn:ci,checkOut:co,durationSeconds:seconds};
-    const result=await Attendance.updateOne({_id:before._id,updatedAt:before.updatedAt},{$set:{sessions:[session],checkIn:ci,checkOut:co,note:note.trim(),creditedWorkingSeconds:before.status==='half-day'?Math.floor(seconds/2):seconds,attendanceFraction:before.status==='half-day'?.5:1,autoCheckoutReason:''}},{runValidators:true});if(!result.matchedCount)throw fail(409,'Attendance changed. Reload and try again.');
+    const result=await Attendance.updateOne({_id:before._id,updatedAt:before.updatedAt},{$set:{sessions:[session],checkIn:ci,checkOut:co,note:note.trim(),creditedWorkingSeconds:credit(before.status,seconds,isHalfLeave(before)),attendanceFraction:before.status==='half-day'?.5:1,autoCheckoutReason:''}},{runValidators:true});if(!result.matchedCount)throw fail(409,'Attendance changed. Reload and try again.');
   });res.json({success:true,message:'Attendance times corrected.'});
 }));
 router.get('/reports/monthly.xlsx',permit('attendance.export'),run(async(req,res)=>{
@@ -161,23 +162,24 @@ router.get('/reports/monthly.xlsx',permit('attendance.export'),run(async(req,res
   res.setHeader('Content-Type','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');res.setHeader('Content-Disposition',`attachment; filename="Scoped_Attendance_${req.query.month}.xlsx"`);res.end(report.buffer);
 }));
 router.get('/people/:id/leaves',permit('leave.view'),target,run(async(req,res)=>{
-  const rows=await Leave.find({employee:req.target._id}).select('type fromDate toDate reason status adminNote reviewedAt').sort({createdAt:-1}).limit(120).lean();res.json({success:true,rows});
+  const rows=await Leave.find({employee:req.target._id}).select('type fromDate toDate shiftDate fromTime toTime reason status adminNote reviewedAt').sort({createdAt:-1}).limit(120).lean();res.json({success:true,rows});
 }));
 router.patch('/people/:id/leaves/:leaveId',target,run(async(req,res)=>{
   const {status,adminNote=''}=req.body;
   if(!['approved','rejected'].includes(status)||!isId(req.params.leaveId)||!text(adminNote,1000))throw fail(400,'Invalid leave review.');
   if(!hasPermission(req.grant,status==='approved'?'leave.approve':'leave.reject'))throw fail(403,'Permission denied.');
   const leave=await Leave.findOne({_id:req.params.leaveId,employee:req.target._id,status:'pending'}).lean();if(!leave)throw fail(404,'Pending leave not found in your scope.');
-  const dates=[];if(status==='approved'){
+  const dates=[];if(status==='approved'&&leave.type==='half-day'){dates.push(leave.shiftDate);}else if(status==='approved'){
     const start=new Date(leave.fromDate),end=new Date(leave.toDate);for(let d=new Date(start);d<=end;d.setUTCDate(d.getUTCDate()+1)){if(dates.length>=366)throw fail(400,'Long leave requests require admin approval.');dates.push(d.toISOString().slice(0,10));}
     if(!dates.length)throw fail(400,'Invalid leave dates.');
-    if(await Attendance.exists({employee:req.target._id,date:{$in:dates},$or:[{checkIn:{$ne:null}},{'sessions.0':{$exists:true}},{status:'holiday'}]}))throw fail(409,'Existing work sessions or holidays conflict with this request. Contact admin.');
+    if(await Attendance.exists({employee:req.target._id,date:{$in:dates},$or:[{checkIn:{$ne:null}},{'sessions.0':{$exists:true}},{status:'holiday'},{'halfDayLeave.requestId':{$exists:true}}]}))throw fail(409,'Existing work sessions or holidays conflict with this request. Contact admin.');
   }
   await mutate(req,'leave.'+status,{leaveId:req.params.leaveId,dates},async()=>{
     const apply=async session=>{
       const opts=session?{session}:{};
+      if(status==='approved'&&leave.type==='half-day')return approveHalfDay({Leave,Attendance,leave,reviewer:req.user._id,adminNote,session});
       const l=await Leave.findOneAndUpdate({_id:leave._id,employee:req.target._id,status:'pending'},{$set:{status,adminNote,reviewedBy:req.user._id,reviewedAt:new Date()}},{new:true,...opts});if(!l)throw fail(409,'Leave already reviewed.');
-      if(status==='approved')for(const date of dates)await Attendance.findOneAndUpdate({employee:req.target._id,date,checkIn:null,'sessions.0':{$exists:false},status:{$ne:'holiday'}},{$set:{status:'leave',attendanceFraction:0,creditedWorkingSeconds:0},$setOnInsert:{employee:req.target._id,date}},{upsert:true,runValidators:true,setDefaultsOnInsert:true,...opts});
+      if(status==='approved')for(const date of dates)await Attendance.findOneAndUpdate({employee:req.target._id,date,checkIn:null,'sessions.0':{$exists:false},status:{$ne:'holiday'},'halfDayLeave.requestId':{$exists:false}},{$set:{status:'leave',attendanceFraction:0,creditedWorkingSeconds:0},$setOnInsert:{employee:req.target._id,date}},{upsert:true,runValidators:true,setDefaultsOnInsert:true,...opts});
     };
     if(status==='rejected')return apply(null);
     // Approving leave changes several records. Require an atomic transaction, rather

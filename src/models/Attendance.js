@@ -12,6 +12,7 @@ const attendanceSchema = new mongoose.Schema({
   status: { type: String, enum: ['present', 'absent', 'late', 'leave', 'holiday', 'half-day'], default: 'present' },
   // One attendance record per employee per day, with any number of work sessions.
   sessions: { type: [sessionSchema], default: [] },
+  halfDayLeave: { requestId: { type: mongoose.Schema.Types.ObjectId, ref: 'LeaveRequest' }, from: Date, to: Date },
   // Legacy fields retained for compatibility: first check-in and final check-out.
   checkIn: { type: Date, default: null },
   checkOut: { type: Date, default: null },

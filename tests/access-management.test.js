@@ -83,3 +83,17 @@ test('leave inbox: page boundaries and refresh after a permitted decision',async
   try{grant=config(['leave.view','leave.reject']);let r=await request(delegated,'GET','/leaves');assert.equal(r.body.rows.length,25);assert.equal(r.body.total,27);assert.equal(r.body.pages,2);r=await request(delegated,'GET','/leaves',{query:{page:'2'}});assert.equal(r.body.rows.length,2);assert.equal(r.body.rows[0].request._id,String(26).padStart(24,'0'));assert.equal((await request(delegated,'PATCH','/people/'+B+'/leaves/'+r.body.rows[0].request._id,{body:{status:'rejected'}})).status,200);r=await request(delegated,'GET','/leaves',{query:{page:'99'}});assert.equal(r.body.page,2);assert.equal(r.body.rows.length,1);assert.equal(r.body.counts.rejected,1);assert.equal(r.body.counts.pending,26);
   }finally{leaveRows=[];}
 });
+
+test('half-day leave inbox exposes permitted dates and times, not out-of-scope requests',async()=>{
+  const data={type:'half-day',fromDate:'2026-11-30',toDate:'2026-12-01',shiftDate:'2026-11-30',fromTime:'22:30',toTime:'03:00',status:'pending'};
+  leaveRows=[{...data,_id:'1',employee:B},{...data,_id:'2',employee:C}];
+  try{grant=config(['leave.view']);const r=await request(delegated,'GET','/leaves');assert.equal(r.status,200);assert.equal(r.body.rows.length,1);const req=r.body.rows[0].request;for(const field of ['shiftDate','fromTime','toTime'])assert.equal(req[field],data[field]);assert.equal((await request(delegated,'PATCH','/people/'+B+'/leaves/'+P,{body:{status:'approved'}})).status,403);}finally{leaveRows=[];}
+});
+test('report distinguishes approved half-day work from penalty and never reports it as full leave',()=>{
+  const checkIn=new Date('2026-11-30T18:00:00+05:30'),checkOut=new Date('2026-11-30T22:30:00+05:30');
+  const att={status:'half-day',sessions:[{checkIn,checkOut}],halfDayLeave:{requestId:'l',from:checkOut,to:new Date('2026-12-01T03:00:00+05:30')}};
+  const entry=reportService.dailyEntry(att,users[1],'2026-11-30',{});assert.equal(entry.code,'HD');assert.equal(entry.seconds,16200);
+  assert.equal(reportService.dailyEntry({...att,sessions:[],checkIn:null},users[1],'2026-11-30',{}).code,'M');
+  assert.equal(reportService.dailyEntry({...att,sessions:[],checkIn:null},users[1],'2026-11-30',{isFuture:true}).code,'');
+  assert.equal(reportService.dailyEntry({...att,halfDayLeave:undefined},users[1],'2026-11-30',{}).seconds,8100);
+});

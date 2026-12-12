@@ -45,7 +45,7 @@
     const pctEl=$('#attendancePct'); if(pctEl)pctEl.textContent=counted.length?((attended/counted.length)*100).toFixed(1)+'%':'—';
     rows.innerHTML=(data.attendance||[]).map(a=>{
       const sessions=Array.isArray(a.sessions)?a.sessions:[];
-      const sessionText=sessions.length?sessions.map((x,i)=>`Session ${i+1}: ${new Date(x.checkIn).toLocaleTimeString()} – ${x.checkOut?new Date(x.checkOut).toLocaleTimeString():'Active'} (${esc(duration(x.durationSeconds))})`).join('<br>'):'—';
+      const sessionText=sessions.length?sessions.map((x,i)=>`Session ${i+1}: ${new Date(x.checkIn).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} – ${x.checkOut?new Date(x.checkOut).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}):'Active'} (${esc(duration(x.durationSeconds))})`).join('<br>'):'—';
       return `<tr><td>${esc(a.date)}</td><td>${esc(a.status)}</td><td>${sessionText}</td><td><strong>${esc(a.totalWorkingDuration||a.workingDuration||'0h 00m')}</strong>${a.status==='half-day'?`<br><small>Credited: ${esc(a.creditedWorkingDuration||'0h 00m')}</small>`:''}${a.overtimeSeconds>0?`<br><small>OT: ${esc(a.overtime||'0h 00m')}</small>`:''}</td></tr>`;
     }).join('')||'<tr><td colspan="4">No attendance yet.</td></tr>';
   }
@@ -53,7 +53,7 @@
   function updateAttendanceButtons(){
     const a=data.todayAttendance,inBtn=$('#checkInBtn'),outBtn=$('#checkOutBtn'),status=$('#todayAttendanceStatus');
     const sessions=Array.isArray(a?.sessions)?a.sessions:[]; const open=sessions.find(x=>!x.checkOut);
-    if(status){ if(!a)status.textContent='Not checked in today'; else if(open)status.textContent=`Checked in at ${new Date(open.checkIn).toLocaleTimeString()} (active session ${sessions.findIndex(x=>x===open)+1})`; else if(sessions.length)status.textContent=`${a.status==='half-day'?'Half-day attendance. ':''}Checked out. ${sessions.length} session${sessions.length===1?'':'s'} completed.`; else status.textContent=`Today: ${a.status}`; }
+    if(status){ if(!a)status.textContent='Not checked in today'; else if(open)status.textContent=`Checked in at ${new Date(open.checkIn).toLocaleTimeString()} (active session ${sessions.findIndex(x=>x===open)+1})`; else if(sessions.length)status.textContent=`${a.status==='half-day'?'Half-day attendance. ':''}Checked out. ${sessions.length} session${sessions.length===1?'':'s'} completed.`; else status.textContent=a.halfDayLeave?.requestId?`Approved Half Day leave · shift ${a.date} · ${new Date(a.halfDayLeave.from).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} – ${new Date(a.halfDayLeave.to).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} IST`:`Today: ${a.status}`; }
     if(inBtn) inBtn.disabled=!!open || a?.status==='leave' || a?.status==='absent';
     if(outBtn) outBtn.disabled=!open;
   }
@@ -79,7 +79,7 @@
       renderAttendance(); updateAttendanceButtons();
       if($('#performance'))$('#performance').innerHTML=(d.performances||[]).map(p=>`<div class="card"><b>${esc(p.overallScore)}/100</b><p>Attendance ${esc(p.attendanceScore)} · Quality ${esc(p.workQuality)} · Punctuality ${esc(p.punctuality)} · Client handling ${esc(p.clientHandling)}</p><small>${esc(p.remarks||'No remarks')}</small></div>`).join('')||'<p class="muted">No performance review yet.</p>';
       if($('#clients'))$('#clients').innerHTML=(d.clients||[]).map(c=>`<tr><td>${esc(c.companyName)}</td><td>${esc(c.service)}</td><td>${esc(c.contactPerson)}<br>${esc(c.phone||c.email||'')}</td></tr>`).join('')||'<tr><td colspan="3">No assigned clients.</td></tr>';
-      if($('#leaves'))$('#leaves').innerHTML=(d.leaves||[]).map(l=>`<div class="card" style="margin-bottom:8px"><b>${l.type==='emergency'?'Emergency':'Advance'} Leave</b> <span class="badge">${esc(l.status)}</span><p>${new Date(l.fromDate).toLocaleDateString()} – ${new Date(l.toDate).toLocaleDateString()}</p><small>${esc(l.reason)}</small></div>`).join('')||'<p class="muted">No leave requests.</p>';
+      if($('#leaves'))$('#leaves').innerHTML=(d.leaves||[]).map(l=>`<div class="card" style="margin-bottom:8px"><b>${l.type==='half-day'?'Half Day':l.type==='emergency'?'Emergency':'Advance'} Leave</b> <span class="badge">${esc(l.status)}</span><p>${esc(String(l.fromDate).slice(0,10))}${l.type==='half-day'?' '+esc(l.fromTime):''} – ${esc(String(l.toDate).slice(0,10))}${l.type==='half-day'?' '+esc(l.toTime)+' IST · Shift: '+esc(l.shiftDate):''}</p><small>${esc(l.reason)}</small></div>`).join('')||'<p class="muted">No leave requests.</p>';
       renderMessages('#privateMessages',d.privateMessages);renderMessages('#publicMessages',d.messages);
       return true;
     }catch(e){note('Employee data could not be loaded: '+e.message);return false;}
@@ -124,7 +124,10 @@
   function init(){
     $('#myProfileImage')?.addEventListener('click',()=>{const img=$('#myProfileImage');if(img&&!img.hidden)openEmployeeImageViewer(img.currentSrc||img.src,'My profile picture');});document.addEventListener('keydown',e=>{if(e.key==='Escape'){const m=$('#employeeImageViewer');if(m?.classList.contains('is-open'))m._close?.();}});
     $('#checkInBtn')?.addEventListener('click',checkIn);$('#checkOutBtn')?.addEventListener('click',checkOut);$('#addProfilePhotoBtn')?.addEventListener('click',()=>$('#profilePhotoInput')?.click());$('#profilePhotoInput')?.addEventListener('change',uploadProfilePhoto);
-    $('#leaveForm')?.addEventListener('submit',async e=>{e.preventDefault();try{await api('/api/workspace/employee/leave',{method:'POST',body:new FormData(e.target)});note('Leave request submitted.',true);e.target.reset();await loadDashboard()}catch(x){note(x.message)}});
+    const leaveForm=$('#leaveForm');
+    const syncHalfLeave=()=>{if(!leaveForm)return;const half=leaveForm.elements.type.value==='half-day';for(const [id,name] of [['halfShiftLabel','shiftDate'],['halfFromLabel','fromTime'],['halfToLabel','toTime']]){const label=$('#'+id),field=leaveForm.elements[name];label.hidden=!half;label.style.display=half?'':'none';field.disabled=!half;field.required=half;}$('#halfLeaveHint').hidden=!half;$('#halfLeaveHint').style.display=half?'':'none';if(half&&!leaveForm.elements.shiftDate.value)leaveForm.elements.shiftDate.value=leaveForm.elements.fromDate.value;};
+    leaveForm?.elements.type.addEventListener('change',syncHalfLeave);leaveForm?.elements.fromDate.addEventListener('change',()=>{if(!leaveForm.elements.shiftDate.value)leaveForm.elements.shiftDate.value=leaveForm.elements.fromDate.value;if(!leaveForm.elements.toDate.value)leaveForm.elements.toDate.value=leaveForm.elements.fromDate.value;});syncHalfLeave();
+    $('#leaveForm')?.addEventListener('submit' ,async e=>{e.preventDefault();try{await api('/api/workspace/employee/leave',{method:'POST',body:new FormData(e.target)});note('Leave request submitted.',true);e.target.reset();syncHalfLeave();await loadDashboard()}catch(x){note(x.message)}});
     $('#privateForm')?.addEventListener('submit',e=>{e.preventDefault();send(e.target,'private')});
     $('#publicForm')?.addEventListener('submit',e=>{e.preventDefault();send(e.target,'public')});
 

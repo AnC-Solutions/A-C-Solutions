@@ -12,6 +12,10 @@
   let activeTab = 'employees';
   let busy = false;
   let attendanceRecords = [];
+  let editingAttendance=null;
+  const istLocal=v=>v?new Date(new Date(v).getTime()+19800000).toISOString().slice(0,19):'';
+  const leaveType=l=>l.type==='half-day'?'Half Day':l.type==='advance'?'Advance':l.type==='emergency'?'Emergency':l.type;
+  const leavePeriod=l=>`${String(l.fromDate||'').slice(0,10)}${l.type==='half-day'?' '+l.fromTime:''} – ${String(l.toDate||'').slice(0,10)}${l.type==='half-day'?' '+l.toTime+' IST · Shift: '+l.shiftDate:''}`;
   let attendanceSettings = { enabled:false, checkInTime:'09:00', graceMinutes:10, checkOutTime:'18:00' };
 
   async function api(url, options = {}) {
@@ -122,7 +126,7 @@
     const e=data.employee||{}; const rows=data.attendance||[]; const perf=data.performance||[]; const leaves=data.leaves||[];
     const attRows=rows.length?rows.map(a=>{const secs=(a.sessions||[]).reduce((sum,x)=>sum+Number(x.durationSeconds||0),0);return `<tr><td>${esc(a.date)}</td><td>${esc(a.status)}</td><td>${(a.sessions||[]).map((x,i)=>`S${i+1}: ${x.checkIn?new Date(x.checkIn).toLocaleString('en-IN'):''} → ${x.checkOut?new Date(x.checkOut).toLocaleString('en-IN'):'Active'}`).join('<br>')||'—'}</td><td>${esc(durationTextClient(secs))}</td><td>${esc(a.note||'')}</td></tr>`}).join(''):'<tr><td colspan="5">No attendance records.</td></tr>';
     const perfRows=perf.length?perf.map(x=>`<tr><td>${x.reviewDate?esc(new Date(x.reviewDate).toLocaleDateString('en-IN')):'—'}</td><td>${esc(x.overallScore??'')}</td><td>${esc(x.attendanceScore??'')}</td><td>${esc(x.workQuality??'')}</td><td>${esc(x.punctuality??'')}</td><td>${esc(x.remarks||'')}</td></tr>`).join(''):'<tr><td colspan="6">No performance reviews.</td></tr>';
-    const leaveRows=leaves.length?leaves.map(x=>`<tr><td>${x.fromDate?esc(new Date(x.fromDate).toLocaleDateString('en-IN')):'—'} – ${x.toDate?esc(new Date(x.toDate).toLocaleDateString('en-IN')):'—'}</td><td>${esc(x.type||'')}</td><td>${esc(x.status||'')}</td><td>${esc(x.reason||'')}</td></tr>`).join(''):'<tr><td colspan="4">No leave records.</td></tr>';
+    const leaveRows=leaves.length?leaves.map(x=>`<tr><td>${esc(leavePeriod(x))}</td><td>${esc(leaveType(x)||'')}</td><td>${esc(x.status||'')}</td><td>${esc(x.reason||'')}</td></tr>`).join(''):'<tr><td colspan="4">No leave records.</td></tr>';
     $('#detailTitle').textContent=e.name||'Employee';
     $('#employeeDetailBody').innerHTML=`<div class="detail-profile">${e.profileImageUrl?`<img class="js-admin-image-zoom" src="${esc(e.profileImageUrl)}?v=${Date.now()}" alt="${esc(e.name||'Employee')}" data-image-src="${esc(e.profileImageUrl)}" data-image-alt="${esc(e.name||'Employee')}">`:'<div class="person-avatar placeholder" style="width:110px;height:110px;font-size:42px"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="55%" height="55%" fill="#64748b" aria-hidden="true" focusable="false"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2z"/></svg></div>'}<div><h3 style="margin:0 0 8px">${esc(e.name||'Employee')}</h3><div class="photo-actions"><button type="button" class="btn btn-blue" data-action="update-photo" data-id="${esc(e.id)}">${e.profileImageUrl?'Update Picture':'Add Picture'}</button><span class="muted">Only administrators can change this picture.</span></div></div></div><div class="detail-grid"><div class="detail-item"><small>Employee ID</small>${esc(e.employeeId||'—')}</div><div class="detail-item"><small>Category</small>${e.employeeType==='intern'?'Intern':e.employeeType==='wfh'?'WFH Employee':'Normal Employee'}</div><div class="detail-item"><small>Email</small>${esc(e.email||'—')}</div><div class="detail-item"><small>Phone</small>${esc(e.phone||'—')}</div><div class="detail-item"><small>Department</small>${esc(e.department||'—')}</div><div class="detail-item"><small>Designation</small>${esc(e.designation||'—')}</div><div class="detail-item"><small>Attendance</small>${esc(e.attendancePercentage??0)}% (${esc(e.attendanceAttended??0)}/${esc(e.attendanceTotal??0)})</div><div class="detail-item"><small>Required Daily Hours</small>${esc(e.requiredDailyHours??9)}h</div><div class="detail-item"><small>Schedule</small>${e.attendanceScheduleEnabled!==false?`${esc(e.checkInTime||'09:00')} – ${esc(e.checkOutTime||'18:00')} (${esc(e.graceMinutes??10)} min grace)`:'Flexible / No fixed time'}</div><div class="detail-item"><small>Multiple Sessions</small>${e.allowMultipleCheckIns?`Yes — up to ${esc(e.maxCheckInsPerDay||1)}/day`:'No'}</div><div class="detail-item"><small>Status</small>${e.isActive?'Active':'Inactive'}</div></div><div class="detail-section"><h3>Attendance & Working Duration</h3><div class="detail-table"><table class="table"><thead><tr><th>Date</th><th>Status</th><th>Sessions</th><th>Total</th><th>Note</th></tr></thead><tbody>${attRows}</tbody></table></div></div><div class="detail-section"><h3>Performance</h3><div class="detail-table"><table class="table"><thead><tr><th>Date</th><th>Overall</th><th>Attendance</th><th>Quality</th><th>Punctuality</th><th>Remarks</th></tr></thead><tbody>${perfRows}</tbody></table></div></div><div class="detail-section"><h3>Leave History</h3><div class="detail-table"><table class="table"><thead><tr><th>Dates</th><th>Type</th><th>Status</th><th>Reason</th></tr></thead><tbody>${leaveRows}</tbody></table></div></div>`;
     $('#employeeDetailModal').removeAttribute('hidden');
@@ -369,22 +373,39 @@
       $('#attRows').innerHTML = attendanceRecords.map((a) => {
         const stat=stats[String(a.employee?._id||a.employee?.id||'')];
         const pct=stat ? `${Number(stat.percentage).toFixed(1)}%` : '—';
-        return `<tr><td>${esc(a.employee?.name || '')}</td><td>${esc(a.date)}</td><td><span class="badge">${esc(a.status)}</span></td><td>${(a.sessions||[]).map((x,i)=>`<div><strong>Session ${i+1}</strong>: ${new Date(x.checkIn).toLocaleString()} – ${x.checkOut?new Date(x.checkOut).toLocaleString():'Active'} <small>(${esc(durationText(x.durationSeconds))})</small></div>`).join('') || '—'}</td><td><strong>${esc(a.totalWorkingDuration || '0h 00m')}</strong>${a.status==='half-day' ? `<br><small>Credited: ${esc(a.creditedWorkingDuration || '0h 00m')}</small>` : ''}${a.overtimeSeconds > 0 ? `<br><small>OT: ${esc(a.overtime || '0h 00m')}</small>` : ''}</td><td><strong>${pct}</strong></td><td><div class="actions"><button type="button" class="btn btn-light" data-action="edit-attendance" data-id="${esc(a._id)}">Edit</button><button type="button" class="btn btn-red" data-action="remove-attendance" data-id="${esc(a._id)}">Remove</button></div></td></tr>`;
+        return `<tr><td>${esc(a.employee?.name || '')}</td><td>${esc(a.date)}</td><td><span class="badge">${esc(a.status)}</span></td><td>${(a.sessions||[]).map((x,i)=>`<div><strong>Session ${i+1}</strong>: ${new Date(x.checkIn).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} – ${x.checkOut?new Date(x.checkOut).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}):'Active'} <small>(${esc(durationText(x.durationSeconds))})</small></div>`).join('') || '—'}</td><td><strong>${esc(a.totalWorkingDuration || '0h 00m')}</strong>${a.status==='half-day' ? `<br><small>Credited: ${esc(a.creditedWorkingDuration || '0h 00m')}</small>` : ''}${a.overtimeSeconds > 0 ? `<br><small>OT: ${esc(a.overtime || '0h 00m')}</small>` : ''}</td><td><strong>${pct}</strong></td><td><div class="actions"><button type="button" class="btn btn-light" data-action="edit-attendance" data-id="${esc(a._id)}">Edit</button><button type="button" class="btn btn-red" data-action="remove-attendance" data-id="${esc(a._id)}">Remove</button></div></td></tr>`;
       }).join('') || '<tr><td colspan="8">No attendance records.</td></tr>';
     } catch (error) {
       $('#attRows').innerHTML = `<tr><td colspan="8">${esc(error.message)}</td></tr>`;
     }
   }
 
+  function fillAttendanceSession(){
+    const a=editingAttendance;if(!a)return;
+    const sessions=a.sessions?.length?a.sessions:(a.checkIn?[a]:[]);
+    const session=sessions[Number($('#attSessionSelect').value)||0];
+    $('#attFormCheckIn').value=istLocal(session?.checkIn);
+    $('#attFormCheckOut').value=istLocal(session?.checkOut);
+  }
+  function resetAttendanceEditor(){
+    const form=$('#attendanceForm');form.reset();form.dataset.editId='';editingAttendance=null;
+    $('#attFormEmployee').disabled=false;$('#attFormDate').readOnly=false;
+    $('#attSessionLabel').hidden=true;$('#attSessionLabel').style.display='none';$('#attSessionSelect').innerHTML='';
+    $('#attCancelEdit').hidden=true;$('#attCancelEdit').style.display='none';
+    form.querySelector('button[type="submit"]').textContent='Save Attendance';
+  }
   function editAttendance(id){
     const a=attendanceRecords.find(x=>String(x._id)===String(id)); if(!a)return;
     const form=$('#attendanceForm'); if(!form)return;
-    form.dataset.editId=String(id);
-    $('#attFormEmployee').value=String(a.employee?._id||a.employee?.id||'');
-    $('#attFormDate').value=a.date||'';
+    editingAttendance=a;form.dataset.editId=String(id);
+    $('#attFormEmployee').value=String(a.employee?._id||a.employee?.id||'');$('#attFormEmployee').disabled=true;
+    $('#attFormDate').value=a.date||'';$('#attFormDate').readOnly=true;
     $('#attFormStatus').value=a.status||'present';
-    $('#attFormCheckIn').value=a.checkIn?new Date(a.checkIn).toLocaleTimeString('en-GB',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit'}):'';
-    $('#attFormCheckOut').value=a.checkOut?new Date(a.checkOut).toLocaleTimeString('en-GB',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit'}):'';
+    const sessions=a.sessions?.length?a.sessions:(a.checkIn?[a]:[]);
+    $('#attSessionSelect').innerHTML=(sessions.length?sessions:[{}]).map((x,i)=>`<option value="${i}">Session ${i+1}</option>`).join('');
+    $('#attSessionLabel').hidden=sessions.length<2;$('#attSessionLabel').style.display=sessions.length<2?'none':'';
+    fillAttendanceSession();
+    $('#attCancelEdit').hidden=false;$('#attCancelEdit').style.display='';
     form.elements.note.value=a.note||'';
     const submit=form.querySelector('button[type="submit"]'); if(submit)submit.textContent='Update Attendance';
     form.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'center'});
@@ -401,18 +422,20 @@
     event.preventDefault();
     const form = event.currentTarget;
     const fd = new FormData(form);
-    const date = fd.get('date');
+    const date = $('#attFormDate').value;
     const status = fd.get('status');
-    const checkIn = $('#attFormCheckIn')?.value;
-    const checkOut = $('#attFormCheckOut')?.value;
+    const checkIn = $('#attFormCheckIn').value;
+    const checkOut = $('#attFormCheckOut').value;
     const payload = Object.fromEntries(fd.entries());
-    const indiaDateTime = (d,t) => t ? `${d}T${t}:00+05:30` : null;
-    payload.checkIn = (status === 'present' || status === 'late') ? indiaDateTime(date, checkIn) : null;
-    payload.checkOut = (status === 'present' || status === 'late') ? indiaDateTime(date, checkOut) : null;
+    const indiaDateTime = v => v ? `${v}${v.length===16?':00':''}+05:30` : null;
+    payload.employeeId=$('#attFormEmployee').value;payload.date=date;
+    const work=['present','late','half-day'].includes(status);
+    payload.checkIn=work?indiaDateTime(checkIn):null;payload.checkOut=work?indiaDateTime(checkOut):null;
+    if(editingAttendance){payload.editId=editingAttendance._id;payload.version=editingAttendance.updatedAt;payload.sessionIndex=Number($('#attSessionSelect').value)||0;}
     try {
       await api('/api/workspace-admin/attendance', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload) });
       note('Attendance saved successfully.', true);
-      form.dataset.editId=''; const submit=form.querySelector('button[type="submit"]'); if(submit)submit.textContent='Save Attendance';
+      resetAttendanceEditor();
       await loadAttendance();
       await loadOverview();
     } catch (error) { note(error.message); }
@@ -438,8 +461,8 @@
       $('#leaveRows').innerHTML = (data.leaves || []).map((l) => `
         <tr>
           <td>${esc(l.employee?.name || '')}<br><small>${esc(l.employee?.employeeId || '')}</small></td>
-          <td>${esc(l.type)}</td>
-          <td>${l.fromDate ? new Date(l.fromDate).toLocaleDateString() : ''} – ${l.toDate ? new Date(l.toDate).toLocaleDateString() : ''}</td>
+          <td>${esc(leaveType(l))}</td>
+          <td>${esc(leavePeriod(l))}</td>
           <td>${esc(l.reason)}${l.proofOriginalName ? `<br><a href="/api/workspace-admin/leaves/${encodeURIComponent(l._id)}/proof" target="_blank" rel="noopener">View proof</a>` : ''}</td>
           <td><span class="badge ${l.status === 'approved' ? 'green' : l.status === 'rejected' ? 'red' : 'amber'}">${esc(l.status)}</span></td>
           <td>${l.status === 'pending'
@@ -843,6 +866,8 @@
     
     
     $('#attendanceForm')?.addEventListener('submit', saveAttendance);
+    $('#attSessionSelect')?.addEventListener('change',fillAttendanceSession);
+    $('#attCancelEdit')?.addEventListener('click',resetAttendanceEditor);
     $('#attendanceSettingsForm')?.addEventListener('submit', saveAttendanceSettings);
     $('#attRows')?.addEventListener('click', (event) => { const button=event.target.closest('[data-action]'); if(!button)return; const id=button.dataset.id; if(button.dataset.action==='edit-attendance') editAttendance(id); if(button.dataset.action==='remove-attendance') window.removeAttendance(id); });
     $('#leaveRows')?.addEventListener('click', (event) => { const button=event.target.closest('[data-action="review-leave"]'); if(!button)return; window.reviewLeave(button.dataset.id, button.dataset.status); });

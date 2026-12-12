@@ -153,7 +153,7 @@ function completedSessionSeconds(session) {
 function creditedSecondsFor(att, actualSeconds) {
   const credited = Number(att && att.creditedWorkingSeconds || 0);
   if (credited > 0) return credited;
-  if (att && att.status === 'half-day') return Math.floor(actualSeconds / 2);
+  if (att && att.status === 'half-day' && !att.halfDayLeave?.requestId) return Math.floor(actualSeconds / 2);
   return actualSeconds;
 }
 
@@ -181,6 +181,7 @@ function dailyEntry(att, user, dateStr, context) {
     if (status === 'leave') return { code: 'L', checkInTime: null, checkOutTime: null, seconds: 0, incomplete: false, attendance: att };
     if (status === 'holiday') return { code: 'H', checkInTime: null, checkOutTime: null, seconds: 0, incomplete: false, attendance: att };
     if (status === 'absent') return { code: 'A', checkInTime: null, checkOutTime: null, seconds: 0, incomplete: false, attendance: att };
+    if (isFuture && att.halfDayLeave?.requestId && !sorted.length) return { code: '', checkInTime: null, checkOutTime: null, seconds: 0, incomplete: false, attendance: att };
     if (!sorted.length || !checkInTime) return { code: 'M', checkInTime: null, checkOutTime: null, seconds: null, incomplete: true, attendance: att };
     if (status === 'half-day') {
       if (!allCompleted) return { code: 'M', checkInTime, checkOutTime: null, seconds: null, incomplete: true, attendance: att };
@@ -213,7 +214,9 @@ function isLate(entry, user, dateStr) {
   const actual = new Date(entry.checkInTime).getTime();
   if (!range || !Number.isFinite(actual)) return false;
   const grace = Number(user.graceMinutes != null ? user.graceMinutes : 10);
-  return actual > range.start + grace * 60 * 1000;
+  const marker=entry.attendance?.halfDayLeave;
+  const start=marker?.requestId&&new Date(marker.from).getTime()<=range.start&&new Date(marker.to).getTime()>range.start?new Date(marker.to).getTime():range.start;
+  return actual > start + grace * 60 * 1000;
 }
 
 function isEarlyCheckout(entry, user, dateStr) {
@@ -222,12 +225,15 @@ function isEarlyCheckout(entry, user, dateStr) {
   const range = scheduledRangeMs(user, dateStr);
   const actual = new Date(entry.checkOutTime).getTime();
   if (!range || !Number.isFinite(actual)) return false;
-  return actual < range.end;
+  const marker=entry.attendance?.halfDayLeave;
+  const end=marker?.requestId&&new Date(marker.to).getTime()>=range.end&&new Date(marker.from).getTime()<range.end?new Date(marker.from).getTime():range.end;
+  return actual < end;
 }
 
 function buildLeaveSets(users, leaves) {
   const map = new Map(users.map(u => [String(u._id), new Set()]));
   for (const leave of leaves || []) {
+    if (leave.type === 'half-day') continue; // represented by its own shift attendance record, never a full-day L
     const uid = String(leave.employee);
     const set = map.get(uid);
     if (!set) continue;
@@ -284,6 +290,7 @@ function computeMonthly(users, attendance, holidays, leaves, monthYear) {
       if (isLate(entry, user, dateStr)) late++;
       if (isEarlyCheckout(entry, user, dateStr)) early++;
       if (att && att.note) notes.push(String(att.note).trim());
+      if (att?.halfDayLeave?.requestId) notes.push(`Approved Half Day leave on shift ${dateStr}`);
       if (att && att.autoCheckoutReason) notes.push(String(att.autoCheckoutReason).trim());
     }
     const presentPlusHalf = counts.P + counts.HD;

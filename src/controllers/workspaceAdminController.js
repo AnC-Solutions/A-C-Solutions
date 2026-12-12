@@ -1,3 +1,4 @@
+const {attendanceTimes,isHalfLeave,credit,approveHalfDay,validDate}=require('../utils/leaveAttendance');
 const fs=require('fs');
 const path=require('path');
 const User=require('../models/User'); const Client=require('../models/Client'); const Attendance=require('../models/Attendance'); const Performance=require('../models/Performance'); const LeaveRequest=require('../models/LeaveRequest'); const Message=require('../models/Message'); const AttendanceSettings=require('../models/AttendanceSettings'); const LoginLog=require('../models/LoginLog'); const Holiday=require('../models/Holiday');
@@ -240,30 +241,24 @@ async function getAttendance(req,res,next){try{
   const q={};if(req.query.employeeId)q.employee=req.query.employeeId;if(req.query.date)q.date=req.query.date;
   const [rows,stats,settings]=await Promise.all([Attendance.find(q).sort({date:-1}).limit(500).populate('employee','name username employeeId employeeType department designation checkInTime checkOutTime requiredDailyHours allowMultipleCheckIns maxCheckInsPerDay'),attendanceStats(),AttendanceSettings.findOne({key:'company'}).lean()]);
   const format=(sec)=>{const total=Math.max(0,Math.floor(Number(sec)||0)),h=Math.floor(total/3600),m=Math.floor((total%3600)/60);return `${h}h ${String(m).padStart(2,'0')}m`;};
-  const attendance=rows.map(a=>{const o=a.toObject();if(!Array.isArray(o.sessions)||!o.sessions.length){o.sessions=o.checkIn?[{_id:`legacy-${a._id}`,checkIn:o.checkIn,checkOut:o.checkOut||null,durationSeconds:o.checkOut?Math.max(0,Math.floor((new Date(o.checkOut)-new Date(o.checkIn))/1000)):Math.max(0,Math.floor((Date.now()-new Date(o.checkIn))/1000))}]:[];}o.sessions=o.sessions.map(x=>({...x,durationSeconds:x.checkOut?Math.max(0,Math.floor((new Date(x.checkOut)-new Date(x.checkIn))/1000)):Math.max(0,Math.floor((Date.now()-new Date(x.checkIn))/1000))}));const seconds=o.sessions.reduce((sum,x)=>sum+Number(x.durationSeconds||0),0);const credited=Number(o.creditedWorkingSeconds||0)||(o.status==='half-day'?Math.floor(seconds/2):seconds);const scheduled=scheduledDurationSeconds(o.employee?.checkInTime||'09:00',o.employee?.checkOutTime||'18:00');const overtime=o.status==='half-day'?0:Math.max(0,seconds-scheduled);return {...o,totalWorkingSeconds:seconds,totalWorkingDuration:format(seconds),workingDuration:format(seconds),creditedWorkingSeconds:credited,creditedWorkingDuration:format(credited),overtimeSeconds:overtime,overtime:format(overtime)};});
+  const attendance=rows.map(a=>{const o=a.toObject();if(!Array.isArray(o.sessions)||!o.sessions.length){o.sessions=o.checkIn?[{_id:`legacy-${a._id}`,checkIn:o.checkIn,checkOut:o.checkOut||null,durationSeconds:o.checkOut?Math.max(0,Math.floor((new Date(o.checkOut)-new Date(o.checkIn))/1000)):Math.max(0,Math.floor((Date.now()-new Date(o.checkIn))/1000))}]:[];}o.sessions=o.sessions.map(x=>({...x,durationSeconds:x.checkOut?Math.max(0,Math.floor((new Date(x.checkOut)-new Date(x.checkIn))/1000)):Math.max(0,Math.floor((Date.now()-new Date(x.checkIn))/1000))}));const seconds=o.sessions.reduce((sum,x)=>sum+Number(x.durationSeconds||0),0);const credited=Number(o.creditedWorkingSeconds||0)||credit(o.status,seconds,isHalfLeave(o));const scheduled=scheduledDurationSeconds(o.employee?.checkInTime||'09:00',o.employee?.checkOutTime||'18:00');const overtime=o.status==='half-day'?0:Math.max(0,seconds-scheduled);return {...o,totalWorkingSeconds:seconds,totalWorkingDuration:format(seconds),workingDuration:format(seconds),creditedWorkingSeconds:credited,creditedWorkingDuration:format(credited),overtimeSeconds:overtime,overtime:format(overtime)};});
   res.json({success:true,attendance,attendanceStats:stats,attendanceSettings:settings||{key:'company',enabled:false,checkInTime:'09:00',graceMinutes:10,checkOutTime:'18:00'}})
 }catch(e){next(e)}}
 async function setAttendance(req,res,next){try{
-  const {employeeId,date,status,checkIn,checkOut,note}=req.body;
-  if(!employeeId||!date) return res.status(400).json({success:false,message:'Employee and date are required.'});
-  if(!['present','absent','late','leave','holiday','half-day'].includes(status||'present')) return res.status(400).json({success:false,message:'Invalid attendance status.'});
+  const {employeeId,date,status='present',note,editId,version}=req.body;
+  if(!employeeId||!validDate(date))return res.status(400).json({success:false,message:'Employee and valid shift date are required.'});
+  if(!['present','absent','late','leave','holiday','half-day'].includes(status))return res.status(400).json({success:false,message:'Invalid attendance status.'});
   const employee=await User.findOne({_id:employeeId,role:'employee',isActive:true});
-  if(!employee) return res.status(404).json({success:false,message:'Active employee not found.'});
-  const cleanTime=(value)=> value ? new Date(value) : null; const ci=cleanTime(checkIn),co=cleanTime(checkOut);
-  if(ci && Number.isNaN(ci.getTime())) return res.status(400).json({success:false,message:'Invalid check-in time.'});
-  if(co && Number.isNaN(co.getTime())) return res.status(400).json({success:false,message:'Invalid check-out time.'});
-  if(ci && co && co<ci) return res.status(400).json({success:false,message:'Check-out cannot be before check-in.'});
+  if(!employee)return res.status(404).json({success:false,message:'Active employee not found.'});
   const existing=await Attendance.findOne({employee:employeeId,date});
-  const sessions=existing?.sessions?.length ? existing.sessions : (existing?.checkIn?[{checkIn:existing.checkIn,checkOut:existing.checkOut||null,durationSeconds:0}]:[]);
-  let nextSessions=sessions;
-  if(ci){
-    if(existing?.sessions?.length){ nextSessions=[...existing.sessions]; nextSessions[0]={...nextSessions[0].toObject?.()||nextSessions[0],checkIn:ci,checkOut:co||null,durationSeconds:co?Math.floor((co-ci)/1000):0}; }
-    else nextSessions=[{checkIn:ci,checkOut:co||null,durationSeconds:co?Math.floor((co-ci)/1000):0}];
-  } else if(status==='absent'||status==='leave'){ nextSessions=[]; }
-  const a=await Attendance.findOneAndUpdate({employee:employeeId,date},{$set:{employee:employeeId,date,status:status||'present',sessions:nextSessions,checkIn:ci,checkOut:co,note:String(note||'').trim()}},{new:true,upsert:true,setDefaultsOnInsert:true,runValidators:true}).populate('employee','name username employeeId employeeType department designation checkInTime checkOutTime requiredDailyHours allowMultipleCheckIns maxCheckInsPerDay');
+  if(editId&&(!existing||String(existing._id)!==String(editId)||version&&new Date(existing.updatedAt).toISOString()!==version))return res.status(409).json({success:false,message:'Attendance changed. Reload and edit again.'});
+  let patch;try{patch=attendanceTimes({...req.body,status},existing);}catch(e){return res.status(e.status||400).json({success:false,message:e.message});}
+  const filter=existing?{_id:existing._id,updatedAt:existing.updatedAt}:{employee:employeeId,date};
+  let a;try{a=await Attendance.findOneAndUpdate(filter,{$set:{...patch,employee:employeeId,date,status,note:String(note||'').trim()}},{new:true,upsert:!existing,setDefaultsOnInsert:true,runValidators:true}).populate('employee','name username employeeId employeeType department designation checkInTime checkOutTime requiredDailyHours allowMultipleCheckIns maxCheckInsPerDay');}catch(e){if(e.code===11000)return res.status(409).json({success:false,message:'Attendance changed. Reload and try again.'});throw e;}
+  if(!a)return res.status(409).json({success:false,message:'Attendance changed. Reload and try again.'});
   res.json({success:true,message:'Attendance saved successfully.',attendance:a})
 }catch(e){next(e)}}
-async function deleteAttendance(req,res,next){try{const a=await Attendance.findByIdAndDelete(req.params.id);if(!a)return res.status(404).json({success:false,message:'Attendance record not found.'});res.json({success:true,message:'Attendance deleted successfully.'})}catch(e){next(e)}}
+async function deleteAttendance(req,res,next){try{const a=await Attendance.findOneAndDelete({_id:req.params.id,'halfDayLeave.requestId':{$exists:false}});if(!a&&await Attendance.exists({_id:req.params.id,'halfDayLeave.requestId':{$exists:true}}))return res.status(409).json({success:false,message:'Cannot delete attendance linked to approved Half Day leave.'});if(!a)return res.status(404).json({success:false,message:'Attendance record not found.'});res.json({success:true,message:'Attendance deleted successfully.'})}catch(e){next(e)}}
 async function getAttendanceSettings(req,res,next){try{
   const settings=await AttendanceSettings.findOneAndUpdate({key:'company'},{$setOnInsert:{key:'company'}},{new:true,upsert:true,setDefaultsOnInsert:true}).lean();
   res.json({success:true,attendanceSettings:settings});
@@ -289,7 +284,21 @@ async function deleteHoliday(req,res,next){try{const h=await Holiday.findByIdAnd
 async function getPerformance(req,res,next){try{const rows=await Performance.find(req.query.employeeId?{employee:req.query.employeeId}:{}).sort({reviewDate:-1}).populate('employee','name username employeeId').populate('reviewedBy','name');res.json({success:true,performances:rows})}catch(e){next(e)}}
 async function setPerformance(req,res,next){try{const {employeeId,overallScore,attendanceScore,workQuality,punctuality,clientHandling,remarks,reviewDate}=req.body;if(overallScore===undefined)return res.status(400).json({success:false,message:'Overall score is required.'});const p=await Performance.create({employee:employeeId,overallScore,attendanceScore,workQuality,punctuality,clientHandling,remarks,reviewDate:reviewDate||new Date(),reviewedBy:req.user._id});res.status(201).json({success:true,performance:p})}catch(e){next(e)}}
 async function getLeaves(req,res,next){try{const rows=await LeaveRequest.find(req.query.status?{status:req.query.status}:{}).sort({createdAt:-1}).populate('employee','name username employeeId department');res.json({success:true,leaves:rows})}catch(e){next(e)}}
-async function reviewLeave(req,res,next){try{const {status,adminNote}=req.body;if(!['approved','rejected'].includes(status))return res.status(400).json({success:false,message:'Invalid leave status.'});const l=await LeaveRequest.findByIdAndUpdate(req.params.id,{status,adminNote:adminNote||'',reviewedBy:req.user._id,reviewedAt:new Date()},{new:true});if(!l)return res.status(404).json({success:false,message:'Leave request not found.'});if(status==='approved'){const start=new Date(l.fromDate);const end=new Date(l.toDate);for(let d=new Date(start);d<=end;d.setDate(d.getDate()+1)){const date=d.toISOString().slice(0,10);await Attendance.findOneAndUpdate({employee:l.employee,date},{employee:l.employee,date,status:'leave'},{upsert:true,new:true,setDefaultsOnInsert:true})}}res.json({success:true,leave:l})}catch(e){next(e)}}
+async function reviewLeave(req,res,next){try{
+  const {status,adminNote=''}=req.body;
+  if(!['approved','rejected'].includes(status)||typeof adminNote!=='string'||adminNote.length>1000)return res.status(400).json({success:false,message:'Invalid leave review.'});
+  const before=await LeaveRequest.findOne({_id:req.params.id,status:'pending'}).lean();if(!before)return res.status(404).json({success:false,message:'Pending leave request not found.'});
+  if(status==='approved'&&before.type==='half-day'){
+    const session=await require('mongoose').startSession();let l;
+    try{await session.withTransaction(async()=>{l=await approveHalfDay({Leave:LeaveRequest,Attendance,leave:before,reviewer:req.user._id,adminNote,session});});}
+    catch(e){if(e.code===20||e.codeName==='IllegalOperation')return res.status(503).json({success:false,message:'Half Day approval requires MongoDB Atlas or a replica set.'});if(e.status||e.code===11000)return res.status(e.status||409).json({success:false,message:e.status?e.message:'Attendance changed. Reload and try again.'});throw e;}finally{await session.endSession();}
+    return res.json({success:true,leave:l});
+  }
+  const dates=[];if(status==='approved'){for(let d=new Date(before.fromDate);d<=new Date(before.toDate);d.setUTCDate(d.getUTCDate()+1))dates.push(d.toISOString().slice(0,10));if(await Attendance.exists({employee:before.employee,date:{$in:dates},'halfDayLeave.requestId':{$exists:true}}))return res.status(409).json({success:false,message:'Approved Half Day leave conflicts with this request.'});}
+  const l=await LeaveRequest.findOneAndUpdate({_id:before._id,status:'pending'},{$set:{status,adminNote,reviewedBy:req.user._id,reviewedAt:new Date()}},{new:true});if(!l)return res.status(409).json({success:false,message:'Leave already reviewed.'});
+  if(status==='approved')for(const date of dates)await Attendance.findOneAndUpdate({employee:l.employee,date},{employee:l.employee,date,status:'leave'},{upsert:true,new:true,setDefaultsOnInsert:true});
+  res.json({success:true,leave:l});
+}catch(e){next(e)}}
 
 function durationSecondsForAttendance(a) {
   if (a && typeof a.totalWorkingDurationSeconds === 'number') return a.totalWorkingDurationSeconds;
@@ -326,12 +335,12 @@ async function buildPeopleExport({employeeType, employeeId, includeLegacyNormal=
   for (const a of attendance) {
     const user=users.find(u=>String(u._id)===String(a.employee));
     const secs=durationSecondsForAttendance(a);
-    const scheduled=user?.attendanceScheduleEnabled===false?0:scheduledDurationSeconds(user?.checkInTime||'09:00',user?.checkOutTime||'18:00'); const overtime=scheduled?durationText(Math.max(0,secs-scheduled)):''; attendanceSheet.push([names.get(String(a.employee))||'',user?.employeeId||'',a.date,a.status,(a.sessions||[]).map((x,i)=>`S${i+1}: ${x.checkIn?new Date(x.checkIn).toLocaleString('en-IN'):''} - ${x.checkOut?new Date(x.checkOut).toLocaleString('en-IN'):'Active'}`).join(' | '),durationText(secs),overtime,a.note||'']);
+    const scheduled=user?.attendanceScheduleEnabled===false?0:scheduledDurationSeconds(user?.checkInTime||'09:00',user?.checkOutTime||'18:00'); const overtime=scheduled?durationText(Math.max(0,secs-scheduled)):''; attendanceSheet.push([names.get(String(a.employee))||'',user?.employeeId||'',a.date,a.status,(a.sessions||[]).map((x,i)=>`S${i+1}: ${x.checkIn?new Date(x.checkIn).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}):''} - ${x.checkOut?new Date(x.checkOut).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}):'Active'}`).join(' | '),durationText(secs),overtime,a.note||'']);
   }
   const performanceSheet=[['Employee','Employee ID','Review Date','Overall','Attendance','Work Quality','Punctuality','Client Handling','Remarks']];
   for(const p of performance){const u=users.find(x=>String(x._id)===String(p.employee));performanceSheet.push([names.get(String(p.employee))||'',u?.employeeId||'',p.reviewDate?new Date(p.reviewDate).toLocaleDateString('en-IN'):'',p.overallScore,p.attendanceScore,p.workQuality,p.punctuality,p.clientHandling,p.remarks||'']);}
-  const leaveSheet=[['Employee','Employee ID','From','To','Type','Status','Reason','Admin Note']];
-  for(const l of leaves){const u=users.find(x=>String(x._id)===String(l.employee));leaveSheet.push([names.get(String(l.employee))||'',u?.employeeId||'',l.fromDate?new Date(l.fromDate).toLocaleDateString('en-IN'):'',l.toDate?new Date(l.toDate).toLocaleDateString('en-IN'):'',l.type||'',l.status||'',l.reason||'',l.adminNote||'']);}
+  const leaveSheet=[['Employee','Employee ID','From','To','Type','Status','Reason','Admin Note','Shift Date','From Time (IST)','To Time (IST)']];
+  for(const l of leaves){const u=users.find(x=>String(x._id)===String(l.employee));leaveSheet.push([names.get(String(l.employee))||'',u?.employeeId||'',l.fromDate?new Date(l.fromDate).toLocaleDateString('en-IN'):'',l.toDate?new Date(l.toDate).toLocaleDateString('en-IN'):'',l.type||'',l.status||'',l.reason||'',l.adminNote||'',l.shiftDate||'',l.fromTime||'',l.toTime||'']);}
   return {users,attendance,performance,leaves,buffer:buildWorkbook([{name:'Employees',rows:employeeSheet},{name:'Attendance',rows:attendanceSheet},{name:'Performance',rows:performanceSheet},{name:'Leaves',rows:leaveSheet}])};
 }
 async function downloadEmployeeData(req,res,next){try{
@@ -363,12 +372,12 @@ async function downloadEmployeeData(req,res,next){try{
       const secs=durationSecondsForAttendance(a);
       const scheduled=user?.attendanceScheduleEnabled===false?0:scheduledDurationSeconds(user?.checkInTime||'09:00',user?.checkOutTime||'18:00');
       const overtime=scheduled?durationText(Math.max(0,secs-scheduled)):'';
-      attendanceSheet.push([names.get(String(a.employee))||'',user?.employeeId||'',a.date,a.status,(a.sessions||[]).map((x,i)=>`S${i+1}: ${x.checkIn?new Date(x.checkIn).toLocaleString('en-IN'):''} - ${x.checkOut?new Date(x.checkOut).toLocaleString('en-IN'):'Active'}`).join(' | '),durationText(secs),overtime,a.note||'']);
+      attendanceSheet.push([names.get(String(a.employee))||'',user?.employeeId||'',a.date,a.status,(a.sessions||[]).map((x,i)=>`S${i+1}: ${x.checkIn?new Date(x.checkIn).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}):''} - ${x.checkOut?new Date(x.checkOut).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}):'Active'}`).join(' | '),durationText(secs),overtime,a.note||'']);
     }
     const performanceSheet=[['Employee','Employee ID','Review Date','Overall','Attendance','Work Quality','Punctuality','Client Handling','Remarks']];
     for(const p of performance){const u=users.find(x=>String(x._id)===String(p.employee));performanceSheet.push([names.get(String(p.employee))||'',u?.employeeId||'',p.reviewDate?new Date(p.reviewDate).toLocaleDateString('en-IN'):'',p.overallScore,p.attendanceScore,p.workQuality,p.punctuality,p.clientHandling,p.remarks||'']);}
-    const leaveSheet=[['Employee','Employee ID','From','To','Type','Status','Reason','Admin Note']];
-    for(const l of leaves){const u=users.find(x=>String(x._id)===String(l.employee));leaveSheet.push([names.get(String(l.employee))||'',u?.employeeId||'',l.fromDate?new Date(l.fromDate).toLocaleDateString('en-IN'):'',l.toDate?new Date(l.toDate).toLocaleDateString('en-IN'):'',l.type||'',l.status||'',l.reason||'',l.adminNote||'']);}
+    const leaveSheet=[['Employee','Employee ID','From','To','Type','Status','Reason','Admin Note','Shift Date','From Time (IST)','To Time (IST)']];
+    for(const l of leaves){const u=users.find(x=>String(x._id)===String(l.employee));leaveSheet.push([names.get(String(l.employee))||'',u?.employeeId||'',l.fromDate?new Date(l.fromDate).toLocaleDateString('en-IN'):'',l.toDate?new Date(l.toDate).toLocaleDateString('en-IN'):'',l.type||'',l.status||'',l.reason||'',l.adminNote||'',l.shiftDate||'',l.fromTime||'',l.toTime||'']);}
     report={users,buffer:buildWorkbook([{name:'Employees',rows:employeeSheet},{name:'Attendance',rows:attendanceSheet},{name:'Performance',rows:performanceSheet},{name:'Leaves',rows:leaveSheet}])};
   } else {
     report=await buildPeopleExport({employeeType:type});
