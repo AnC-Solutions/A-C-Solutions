@@ -1,3 +1,4 @@
+const {notify,stamp,label}=require('../services/notificationEvents');
 const path = require('path');
 const {leaveInput,isHalfLeave,credit,previousHalfDayShift}=require('../utils/leaveAttendance');
 const fs = require('fs');
@@ -146,7 +147,13 @@ async function enforceAbsentForToday(){
       ops.push({updateOne:{filter:{employee:employee._id,date},update:{$setOnInsert:{employee:employee._id,date,status:'absent',note:`Automatically marked absent after ${schedule.checkInTime} IST + ${schedule.graceMinutes} minute grace period.`}},upsert:true}});
     }
   }
-  if(ops.length) await Attendance.bulkWrite(ops,{ordered:false});
+  if(ops.length){
+    const result=await Attendance.bulkWrite(ops,{ordered:false});
+    for(const index of Object.keys(result.upsertedIds||{})){
+      const id=ops[Number(index)].updateOne.filter.employee;const person=employees.find(e=>String(e._id)===String(id));
+      await notify('missing',id,`missing:${id}:${date}`,'Missing check-in',`${person?.name||'Employee'}: marked absent for shift ${date} after the configured grace period.`);
+    }
+  }
 }
 
 
@@ -194,6 +201,7 @@ async function autoCloseLongFlexibleSessions() {
     if (!changed) continue;
     await attendance.save();
     closed++;
+    await notify('check-out',employee._id,`checkout:${attendance._id}:${stamp(automaticCheckout)}`,'Automatic check-out',`${employee.name||'Employee'}: flexible session automatically closed for shift ${attendance.date}.`);
     if (employee.email) {
       try {
         const total = normalizeAttendance(attendance);
@@ -319,6 +327,7 @@ async function checkIn(req,res,next){
     attendance.checkOut=null; attendance.status=isHalfLeave(attendance)?'half-day':'present';
     if(isHalfLeave(attendance)) attendance.creditedWorkingSeconds=attendance.sessions.reduce((n,s)=>n+(s.checkOut?sessionDurationSeconds(s):0),0);
     await attendance.save();
+    await notify('check-in',req.user._id,`checkin:${attendance._id}:${stamp(checkInTimestamp)}`,'Check-in recorded',`${req.user.name}: checked in for shift ${attendance.date}.`);
     const normalized=normalizeAttendance(attendance);
     const employeeEmail=req.user.email, employeeName=req.user.name||'Employee';
     let emailSent=false;
@@ -347,6 +356,7 @@ async function checkOut(req,res,next){
     attendance.checkOut=checkoutTimestamp;
     if(isHalfLeave(attendance)) attendance.creditedWorkingSeconds=attendance.sessions.reduce((n,s)=>n+(s.checkOut?sessionDurationSeconds(s):0),0);
     await attendance.save();
+    await notify('check-out',req.user._id,`checkout:${attendance._id}:${stamp(checkoutTimestamp)}`,'Check-out recorded',`${req.user.name}: checked out for shift ${attendance.date}.`);
     const normalized=normalizeAttendance(attendance);
     const totalWorking=normalized.totalWorkingDuration;
     const scheduledSeconds=req.user.attendanceScheduleEnabled !== false ? scheduledDurationSeconds(req.user.checkInTime||'09:00',req.user.checkOutTime||'18:00') : 0;
@@ -363,6 +373,7 @@ async function applyLeave(req,res,next){try{
   if(req.user.role!=='employee')return res.status(403).json({success:false,message:'Employee access required.'});
   let input;try{input=leaveInput(req.body,today());}catch(e){return res.status(e.status||400).json({success:false,message:e.message});}
   const leave=await LeaveRequest.create({employee:req.user._id,...input,proofPath:req.file?req.file.path:'',proofOriginalName:req.file?req.file.originalname:''});
+  await notify('leave.'+leave.type,req.user._id,'leave-request:'+leave._id,`${label(leave.type)} leave request`,`${req.user.name} submitted a ${label(leave.type)} leave request. Review it in the leave inbox.`,{personal:false});
   res.status(201).json({success:true,leave});
 }catch(e){next(e)}}
 
@@ -373,12 +384,12 @@ async function sendMessage(req,res,next){try{
   if(!body||!body.trim()) return res.status(400).json({success:false,message:'Message cannot be empty.'});
   if(channel==='public'){
     if(req.user.role!=='admin'&&req.user.role!=='employee') return res.status(403).json({success:false,message:'Public employee room is not available to clients.'});
-    const m=await Message.create({sender:req.user._id,channel:'public',body:body.trim()}); return res.status(201).json({success:true,message:m});
+    const m=await Message.create({sender:req.user._id,channel:'public',body:body.trim()}); await require('../services/staffAlerts').messageCreated(m,User,notify); return res.status(201).json({success:true,message:m});
   }
   const admin=await User.findOne({role:'admin',isActive:true}); if(!admin)return res.status(500).json({success:false,message:'Admin account unavailable.'});
   const recipient=req.user.role==='admin' ? (req.body.recipientId||null) : admin._id;
   if(!recipient)return res.status(400).json({success:false,message:'Recipient is required.'});
-  const m=await Message.create({sender:req.user._id,recipient,channel:'private',body:body.trim()}); res.status(201).json({success:true,message:m});
+  const m=await Message.create({sender:req.user._id,recipient,channel:'private',body:body.trim()}); await require('../services/staffAlerts').messageCreated(m,User,notify); res.status(201).json({success:true,message:m});
 }catch(e){next(e)}}
 
 

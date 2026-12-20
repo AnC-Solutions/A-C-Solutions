@@ -1,5 +1,7 @@
 'use strict';
 const express=require('express');
+const {notify,leaveReview}=require('../services/notificationEvents');
+const {randomUUID}=require('crypto');
 const {approveHalfDay,isHalfLeave,credit,istDate,nextDate}=require('../utils/leaveAttendance');
 const User=require('../models/User');
 const Grant=require('../models/AccessGrant');
@@ -46,6 +48,12 @@ async function mutate(req,action,details,fn){
   let result;
   try{result=await fn();}catch(e){await Audit.updateOne({_id:entry._id},{$set:{outcome:'failed'}});throw e;}
   await Audit.updateOne({_id:entry._id},{$set:{outcome:'completed'}});
+  const id=req.target._id,name=req.target.name;
+  if(action==='shift.edit')await notify('shift',id,'shift:'+randomUUID(),'Shift schedule changed',`${name}: shift schedule was updated.`);
+  if(action==='attendance.correct'||action==='attendance.mark'){
+    await notify('attendance.correct',id,'attendance:'+randomUUID(),'Attendance updated',`${name}: attendance for shift ${details.date} was updated.`);
+    if(action==='attendance.mark'&&details.after==='late'&&details.before!=='late')await notify('late',id,`late:${id}:${details.date}`,'Late attendance',`${name}: attendance marked late for shift ${details.date}.`);
+  }
   return result;
 }
 const scopedTarget=req=>({$and:[req.scopeFilter,{_id:req.target._id}]});
@@ -188,7 +196,7 @@ router.patch('/people/:id/leaves/:leaveId',target,run(async(req,res)=>{
     try{await session.withTransaction(()=>apply(session));}
     catch(e){if(e.code===20||e.codeName==='IllegalOperation')throw fail(503,'Delegated leave approval requires a MongoDB replica set (or Atlas). Contact admin.');if(e.code===11000)throw fail(409,'Attendance changed during approval. Contact admin.');throw e;}
     finally{await session.endSession();}
-  });res.json({success:true,message:'Leave '+status+'.'});
+  });await leaveReview(leave,status,req.target.name);res.json({success:true,message:'Leave '+status+'.'});
 }));
 router.get('/people/:id/performance',permit('performance.view'),target,run(async(req,res)=>{
   const rows=await Performance.find({employee:req.target._id}).select('overallScore attendanceScore workQuality punctuality clientHandling remarks reviewDate').sort({reviewDate:-1}).limit(100).lean();res.json({success:true,rows});

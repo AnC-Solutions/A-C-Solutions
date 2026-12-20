@@ -11,6 +11,8 @@ async function startServer() {
   try {
     await connectDatabase();
 
+    const {schedule}=require('./services/notificationSchedule');
+    const notificationTimer=setInterval(()=>schedule(),60000);notificationTimer.unref?.();
     const attendanceTimer = setInterval(() => enforceAbsentForToday().catch(err => logger.warn('Attendance auto-mark check failed:', err.message)), 60 * 1000);
 
     // Flexible employees who forget to check out are automatically closed at 10h30m.
@@ -49,6 +51,7 @@ async function startServer() {
     const shutdown = async (signal) => {
       logger.info(`Received ${signal}. Gracefully shutting down...`);
       if (server) {
+        clearInterval(notificationTimer);
         clearInterval(attendanceTimer);
         clearInterval(flexibleAutoCheckoutTimer);
         clearInterval(emailSummaryTimer);

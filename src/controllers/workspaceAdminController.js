@@ -1,3 +1,4 @@
+const {notify,stamp,leaveReview}=require('../services/notificationEvents');
 const {attendanceTimes,isHalfLeave,credit,approveHalfDay,validDate}=require('../utils/leaveAttendance');
 const fs=require('fs');
 const path=require('path');
@@ -232,7 +233,9 @@ async function updateEmployee(req,res,next){try{
     patch.maxCheckInsPerDay=loginLimit;
   }
   if(req.body.password){if(String(req.body.password).length<8)return res.status(400).json({success:false,message:'New password must be at least 8 characters.'});patch.passwordHash=await User.hashPassword(String(req.body.password))}
-  const u=await User.findByIdAndUpdate(existing._id,patch,{new:true,runValidators:true});res.json({success:true,user:clean(u)})
+  const u=await User.findByIdAndUpdate(existing._id,patch,{new:true,runValidators:true});
+  if(['attendanceScheduleEnabled','checkInTime','checkOutTime','graceMinutes','requiredDailyHours'].some(k=>Object.hasOwn(patch,k)&&String(existing[k])!==String(u[k])))await notify('shift',u._id,`shift:${u._id}:${stamp(u.updatedAt)}`,'Shift schedule changed',`${u.name}: your shift schedule was updated.`);
+  res.json({success:true,user:clean(u)})
 }catch(e){next(e)}}
 async function updateClient(req,res,next){try{const allowed=['companyName','contactPerson','email','phone','address','service','notes','status','assignedEmployees'];const patch={};allowed.forEach(k=>{if(req.body[k]!==undefined)patch[k]=req.body[k]});const c=await Client.findByIdAndUpdate(req.params.id,patch,{new:true,runValidators:true});if(!c)return res.status(404).json({success:false,message:'Client not found.'});if(req.body.assignedEmployees){await User.updateMany({role:'employee'},{$pull:{assignedClients:c._id}});await User.updateMany({_id:{$in:req.body.assignedEmployees},role:'employee'},{$addToSet:{assignedClients:c._id}})}const account=await User.findOne({role:'client',clientId:c._id});if(account){const accountPatch={};if(req.body.contactPerson!==undefined)accountPatch.name=req.body.contactPerson;if(req.body.email)accountPatch.email=String(req.body.email).trim().toLowerCase();if(req.body.phone!==undefined)accountPatch.phone=req.body.phone;if(req.body.companyName!==undefined)accountPatch.clientCompany=req.body.companyName;if(req.body.username){const username=String(req.body.username).trim().toLowerCase();const taken=await User.findOne({username,_id:{$ne:account._id}});if(taken)return res.status(409).json({success:false,message:'Client portal username already exists.'});accountPatch.username=username}if(req.body.password){if(String(req.body.password).length<8)return res.status(400).json({success:false,message:'New client portal password must be at least 8 characters.'});accountPatch.passwordHash=await User.hashPassword(String(req.body.password))}if(Object.keys(accountPatch).length)await User.findByIdAndUpdate(account._id,accountPatch)}res.json({success:true,client:c})}catch(e){next(e)}}
 async function deleteEmployee(req,res,next){try{const employee=await User.findOne({_id:req.params.id,role:'employee'});if(!employee)return res.status(404).json({success:false,message:'Employee not found.'});if(employee.profileImagePublicId){try{await deleteProfileImage(employee.profileImagePublicId);}catch(_){}}const leaveRequests=await LeaveRequest.find({employee:employee._id}).select('proofPath');for(const leave of leaveRequests){if(leave.proofPath){try{await fs.promises.unlink(path.resolve(leave.proofPath));}catch(err){if(err.code!=='ENOENT') console.warn('Could not remove leave proof:',err.message);}}}await Promise.all([Attendance.deleteMany({employee:employee._id}),Performance.deleteMany({employee:employee._id}),LeaveRequest.deleteMany({employee:employee._id}),Message.deleteMany({$or:[{sender:employee._id},{recipient:employee._id}]}),Client.updateMany({assignedEmployees:employee._id},{$pull:{assignedEmployees:employee._id}}),User.deleteOne({_id:employee._id})]);res.json({success:true,message:'Employee and related records deleted successfully.'})}catch(e){next(e)}}
@@ -256,6 +259,8 @@ async function setAttendance(req,res,next){try{
   const filter=existing?{_id:existing._id,updatedAt:existing.updatedAt}:{employee:employeeId,date};
   let a;try{a=await Attendance.findOneAndUpdate(filter,{$set:{...patch,employee:employeeId,date,status,note:String(note||'').trim()}},{new:true,upsert:!existing,setDefaultsOnInsert:true,runValidators:true}).populate('employee','name username employeeId employeeType department designation checkInTime checkOutTime requiredDailyHours allowMultipleCheckIns maxCheckInsPerDay');}catch(e){if(e.code===11000)return res.status(409).json({success:false,message:'Attendance changed. Reload and try again.'});throw e;}
   if(!a)return res.status(409).json({success:false,message:'Attendance changed. Reload and try again.'});
+  await notify('attendance.correct',employee._id,`attendance:${a._id}:${stamp(a.updatedAt)}`,'Attendance updated',`${employee.name}: attendance for shift ${date} was updated.`);
+  if(status==='late'&&existing?.status!=='late')await notify('late',employee._id,`late:${employee._id}:${date}`,'Late attendance',`${employee.name}: attendance marked late for shift ${date}.`);
   res.json({success:true,message:'Attendance saved successfully.',attendance:a})
 }catch(e){next(e)}}
 async function deleteAttendance(req,res,next){try{const a=await Attendance.findOneAndDelete({_id:req.params.id,'halfDayLeave.requestId':{$exists:false}});if(!a&&await Attendance.exists({_id:req.params.id,'halfDayLeave.requestId':{$exists:true}}))return res.status(409).json({success:false,message:'Cannot delete attendance linked to approved Half Day leave.'});if(!a)return res.status(404).json({success:false,message:'Attendance record not found.'});res.json({success:true,message:'Attendance deleted successfully.'})}catch(e){next(e)}}
@@ -292,11 +297,13 @@ async function reviewLeave(req,res,next){try{
     const session=await require('mongoose').startSession();let l;
     try{await session.withTransaction(async()=>{l=await approveHalfDay({Leave:LeaveRequest,Attendance,leave:before,reviewer:req.user._id,adminNote,session});});}
     catch(e){if(e.code===20||e.codeName==='IllegalOperation')return res.status(503).json({success:false,message:'Half Day approval requires MongoDB Atlas or a replica set.'});if(e.status||e.code===11000)return res.status(e.status||409).json({success:false,message:e.status?e.message:'Attendance changed. Reload and try again.'});throw e;}finally{await session.endSession();}
+    await leaveReview({...before,_id:before._id},status);
     return res.json({success:true,leave:l});
   }
   const dates=[];if(status==='approved'){for(let d=new Date(before.fromDate);d<=new Date(before.toDate);d.setUTCDate(d.getUTCDate()+1))dates.push(d.toISOString().slice(0,10));if(await Attendance.exists({employee:before.employee,date:{$in:dates},'halfDayLeave.requestId':{$exists:true}}))return res.status(409).json({success:false,message:'Approved Half Day leave conflicts with this request.'});}
   const l=await LeaveRequest.findOneAndUpdate({_id:before._id,status:'pending'},{$set:{status,adminNote,reviewedBy:req.user._id,reviewedAt:new Date()}},{new:true});if(!l)return res.status(409).json({success:false,message:'Leave already reviewed.'});
   if(status==='approved')for(const date of dates)await Attendance.findOneAndUpdate({employee:l.employee,date},{employee:l.employee,date,status:'leave'},{upsert:true,new:true,setDefaultsOnInsert:true});
+  await leaveReview({...before,_id:before._id},status);
   res.json({success:true,leave:l});
 }catch(e){next(e)}}
 

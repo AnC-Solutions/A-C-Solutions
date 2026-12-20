@@ -133,6 +133,8 @@ app.use('/api/contact', contactRoutes);
 app.use('/api/enquiries', enquiryRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/workspace', workspaceRoutes);
+app.get('/api/notifications/status', (req,res)=>res.json({notifications:'ready',version:'1.2.1'}));
+app.use('/api/notifications', require('./routes/notificationRoutes'));
 app.use('/api/workspace-admin/access-management', require('./routes/accessManagementRoutes'));
 app.use('/api/management', require('./routes/delegatedManagementRoutes'));
 app.use('/api/workspace-admin', workspaceAdminRoutes);

@@ -49,6 +49,7 @@ async function requireAuth(req, res, next) {
       return res.status(401).json({ success: false, message: 'Administrator credentials changed or access revoked. Please sign in again.' });
     }
     req.user = user;
+    req.authSession = { sid: decoded.sid, exp: decoded.exp, act: decoded.act };
     next();
   } catch (err) {
     res.clearCookie(environment.sessionCookieName, { path: '/' });

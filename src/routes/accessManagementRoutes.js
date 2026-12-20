@@ -1,4 +1,5 @@
 const express=require('express');
+const {notify}=require('../services/notificationEvents');
 const User=require('../models/User');
 const Grant=require('../models/AccessGrant');
 const Audit=require('../models/ManagementAudit');
@@ -34,6 +35,7 @@ router.put('/:id',wrap(async(req,res)=>{
   const log=await Audit.create({actor:req.user._id,actorName:req.user.name,target:target._id,targetName:target.name,action:'access.configure',details:{before,after:config}});
   let grant;try{grant=await Grant.findOneAndUpdate({employee:target._id},{$set:{...config,updatedBy:req.user._id}},{new:true,upsert:true,runValidators:true,setDefaultsOnInsert:true});}catch(e){await Audit.updateOne({_id:log._id},{$set:{outcome:'failed'}});throw e;}
   await Audit.updateOne({_id:log._id},{$set:{outcome:'completed'}});
+  await notify('access',target._id,'access:'+log._id,'Management access changed','Your management permissions were updated by the administrator.',{managers:false,admins:true});
   res.json({success:true,grant});
 }));
 module.exports=router;
