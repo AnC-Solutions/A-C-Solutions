@@ -3499,6 +3499,60 @@ document.querySelectorAll('.overview-link').forEach(link => {
  if(!hero)return;
  const style=document.createElement('style');
  style.textContent=`
+/* Velvet & Pine. Public pages only. */
+body.motion-public{
+ --primary:#a31f35;--primary-hover:#79152a;--primary-glow:#8a122d36;
+ --accent-cyan:#146047;--accent-cyan-glow:#dfa94b35;--accent-purple:#a31f35;--accent-emerald:#166340;
+ --bg-dark-primary:#071f1a;--bg-dark-secondary:#0d382c;--bg-dark-card:#123b2e;--bg-dark-border:#e6b96450;
+ --bg-light-primary:#fffbf1;--bg-light-secondary:#f6efdf;--bg-light-alt:#eee2c9;--bg-light-card:#fffdf7;--border-light:#e4d5b7;
+ --text-dark:#142f26;--text-muted:#505c53;--text-subtle:#625640;--text-light:#fff9ec;--text-light-muted:#e7dfcc;
+ --px-blue:#b4283e;--px-cyan:#e9b954;--shadow-lg:0 16px 40px #45280a18;
+ background:#fffbf1;color:var(--text-dark)
+}
+.motion-public :is(.header,.hero,.leadership-card,.domain-it-featured,.it-section,.internship-banner,.why-section,.contact-info-panel,.footer){
+ --accent-cyan:#ffda83;--accent-emerald:#8ce2ae;--accent-purple:#ffcf91;--bg-dark-border:#f2ca7852;--text-light-muted:#ede3cd
+}
+.motion-public .header,.motion-public .header.scrolled{background:#082a22f7;border-bottom:1px solid #d8b16380;box-shadow:0 5px 22px #16060026}
+@media(max-width:860px){.motion-public .nav-menu{background:#082a22fa}}
+.motion-public .nav-link::after,.motion-public .ac-scroll-progress{background:linear-gradient(90deg,#e8b44e,#fff1b5,#c83943)}
+.motion-public .nav-link.active{color:#ffe3a1}
+.motion-public .code-token-func{color:#ffdd8b}.motion-public .code-token-comment{color:#b4c5b6}.motion-public .code-token-keyword{color:#ff92a2}.motion-public .code-token-str{color:#9fe6af}
+.motion-public .hero{background:radial-gradient(ellipse at 16% 32%,#9b24405c,transparent 52%),radial-gradient(ellipse at 85% 65%,#c251282e,transparent 48%),linear-gradient(125deg,#390917,#641125 54%,#300813);color:#fffaf0}
+.motion-home #heroCanvas{filter:sepia(1) saturate(2);opacity:.38}
+.motion-home .hero-grid-pattern{opacity:.32}
+.motion-home .hero .px-atmosphere:before{background:radial-gradient(ellipse at 70% 30%,#ffc35123,transparent 42%),radial-gradient(ellipse at 26% 60%,#ed394c30,transparent 40%)}
+.motion-home .hero .px-orbit{border-color:#ffd97930;background:radial-gradient(circle at 50% 0%,#ffeeab70,transparent 2%)}
+.motion-home .hero .hero-h1 .gradient-text{background-image:linear-gradient(110deg,#ffebaa,#f6bf56 38%,#fff3c5 55%,#f1bc63)}
+.motion-public :is(.section-heading h2,.it-narrative h2,.contact-info-panel h2,.internship-banner h2),.motion-service main :is(h1,h2){font-family:Georgia,'Times New Roman',serif;letter-spacing:-.025em}
+.motion-home .hero .hero-glass-card{background:linear-gradient(145deg,#124433f5,#06271ff5);border-color:#e4bd6ba1;box-shadow:0 20px 65px #1e020d66,inset 0 0 0 5px #f9cb6610}
+.motion-home .hero-glass-card:before{background:radial-gradient(circle at center,#ffc9600d,transparent 60%)}
+.motion-home .hero-glass-card:after{background:linear-gradient(112deg,transparent 30%,#fff0bf1a,transparent 70%)}
+.motion-public .domain-badge-item.featured-it,.motion-public .domain-badge-item:hover,.motion-public .domain-badge-icon,.motion-public .contact-item-icon,.motion-public .why-icon,.motion-public .eyebrow-badge.glow-cyan,.motion-public .domain-card.domain-it-featured :is(.domain-tag,.domain-icon-wrap),.motion-public .card-org-tag{background:#ffcf6717;border-color:#f6ca6966;color:#ffdb88}
+.motion-public :is(.btn-primary,.nav-login-btn),.motion-service main a[class$="-back-button"]{background:linear-gradient(135deg,#b4243d,#8b122a);color:#fffaf1;box-shadow:0 6px 18px #4b091c24;border:1px solid #ffcf763d}
+.motion-public :is(.btn-primary,.nav-login-btn):hover,.motion-service main a[class$="-back-button"]:hover{background:#7f1027;box-shadow:0 7px 17px #73102b44}
+.motion-public .btn.btn-cyan{background:linear-gradient(115deg,#ffe29b,#efb44f);color:#321610;box-shadow:0 7px 23px #48100e40;border:1px solid #ffeac0}
+.motion-public .btn.btn-cyan:hover{background:#ffe4ac;color:#321610}
+.motion-public .btn-outline-light{border-color:#ffdf96a3}
+.motion-public .btn-outline-light:hover{background:#fff2d4;color:#3b1019}
+.motion-public .eyebrow-badge:not(.glow-cyan),.motion-public :is(.domain-icon-wrap,.pillar-icon,.icon-box,.domain-tag){background:#a4233510;border-color:#a4233533}
+.motion-public .leadership-card,.motion-public .domain-card.domain-it-featured,.motion-public .contact-info-panel,.motion-public .it-section{background:radial-gradient(ellipse at 90% 2%,#2671536b,transparent 56%),linear-gradient(135deg,#103e30,#061f19);border-color:#bf9956;box-shadow:none}
+.motion-public .why-section,.motion-public .internship-banner{background:linear-gradient(128deg,#420b18,#77162b 60%,#490d1a)}
+.motion-public .internship-banner:after{background:radial-gradient(circle,#ffc76021,transparent 70%)}
+.motion-public .it-window-mockup,.motion-public .it-exposure-card,.motion-public .why-card{background:#041d1761;border-color:#f6d99145;box-shadow:0 10px 20px #1a090817}
+.motion-public .why-card{background:#ffffff0b}
+.motion-public .it-window-header,.motion-public .footer{background:#061f1a}
+.motion-public .it-window-mockup{background:#071d17}
+.motion-public :is(.section-heading h2,.it-narrative h2):after,.motion-service main section h2:after,.motion-service main [class$="-divider"]{background:linear-gradient(90deg,#b42a3d,#efb64e,#c79847)}
+.motion-public .file-drop,.motion-service main [class$="-highlight"]{background:#f8f0df;border-color:#bc9959}
+.motion-public .file-drop:hover{background:#fff3cf;border-color:#9a5c21}
+.motion-public .section :is(.domain-card,.internship-card,.workflow-step-card,.why-card,.it-exposure-card):hover{border-color:#c7994c;box-shadow:0 13px 26px #3d160f21}
+.motion-public .section :is(.domain-card,.internship-card,.why-card,.it-exposure-card)::after{background:radial-gradient(260px circle at var(--px-x) var(--px-y),#ffca5d1f,transparent)}
+.motion-service main[class]{background:radial-gradient(ellipse at top,#fffaf0,#f3e6ca)}
+.motion-service main article{border-color:#d4b77f;box-shadow:0 20px 48px #58280b16}
+.motion-service main :is(h1,h2){color:#0b412d}
+.motion-service main [class$="-label"]{color:#922039}
+.motion-service main [class$="-learning-list"] li:hover{border-color:#bc9959;box-shadow:0 6px 12px #40230012}
+
  .motion-home .hero,.motion-service main[class]{position:relative;padding-top:calc(var(--nav-height,82px) + 155px);padding-bottom:124px}
  .motion-home .footer{position:relative;padding-top:110px}
  .motion-service main article{position:relative}
@@ -3567,7 +3621,7 @@ document.querySelectorAll('.overview-link').forEach(link => {
  const berries=dot(0,-7,6,'#a10e27')+dot(-6,2,6,red)+dot(6,3,6,'#f33e37')+dot(4,1,1.7,'#ffb795')+dot(-8,0,1.5,'#ffb795');
  const holly=at(0,0,.86,leaf,-18)+at(0,0,.8,leaf,25)+at(0,0,.85,leaf,169)+berries;
  const bow=`<path fill="#99112a" d="M-4 0L-24 23L-12 21L-10 30L2 5L13 29L16 20L25 22L4 0Z"/><path fill="${red}" stroke="#f45748" d="M0 0Q-33 -28 -29 -6Q-30 14 0 3Q30 14 29 -6Q33 -28 0 0"/><path fill="#8c0e20" d="M-4 2Q-31 -9 -23 3Q-19 7 -4 2M4 2Q31 -9 23 3Q19 7 4 2"/><rect x="-6" y="-7" width="12" height="14" rx="4" fill="#ee2e36" stroke="#f89253"/>`;
- const wreath=svg(150,150,`<circle cx="75" cy="70" r="53" fill="#07172e" stroke="${dark}" stroke-width="18"/><circle cx="75" cy="70" r="39" fill="none" stroke="#f1c26d"/>`+many(30,i=>at(75,70,1,at(0,-53,.64,leaf,i%2?22:-22)+(i%3===0?at(0,-53,.56,berries):''),i*12))+many(15,i=>at(75,70,1,`<g class="ace-lit" style="animation-delay:-${i*.41}s">${dot(0,-48,2.6,cream)}</g>`,i*24+10))+`<text x="75" y="78" text-anchor="middle" style="font:bold 27px Georgia,serif;fill:#ffe1a0">A&amp;C</text>`+at(75,46,.45,star)+at(75,117,1.04,bow),'aria-hidden="true"');
+ const wreath=svg(150,150,`<circle cx="75" cy="70" r="53" fill="#082a22" stroke="${dark}" stroke-width="18"/><circle cx="75" cy="70" r="39" fill="none" stroke="#f1c26d"/>`+many(30,i=>at(75,70,1,at(0,-53,.64,leaf,i%2?22:-22)+(i%3===0?at(0,-53,.56,berries):''),i*12))+many(15,i=>at(75,70,1,`<g class="ace-lit" style="animation-delay:-${i*.41}s">${dot(0,-48,2.6,cream)}</g>`,i*24+10))+`<text x="75" y="78" text-anchor="middle" style="font:bold 27px Georgia,serif;fill:#ffe1a0">A&amp;C</text>`+at(75,46,.45,star)+at(75,117,1.04,bow),'aria-hidden="true"');
  put(hero,'sign',wreath+'<div class="ace-message"><b>Merry Christmas</b><small>FROM A&amp;C SOLUTIONS</small></div>');
  const bell=dot(0,20,6,'#b86d12')+`<path fill="#b26d15" d="M-23 18C-9 7 -23 -19 0 -20C23 -19 9 7 23 18Z"/><path fill="${gold}" d="M-21 16C-9 2 -21 -19 0 -20Q8 -19 10 -3L14 16Z"/><path fill="${cream}" d="M-14 11Q-10 6 -11 -5Q-10 -14 -3 -15Q-7 -8 -6 10Z"/><path stroke="#aa4118" stroke-width="3" d="M-17 10H17"/><rect x="-24" y="15" width="48" height="6" rx="3" fill="#ffda77"/>`;
  const bells=`<g class="ace-bells">${at(-14,18,.93,bell,26)+at(16,18,1,bell,-24)}</g>`+at(0,0,.86,bow);
