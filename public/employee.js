@@ -83,29 +83,85 @@
     }catch(e){note('Employee data could not be loaded: '+e.message);return false;}
   }
   function renderMessages(sel,arr){const el=$(sel);if(!el)return;el.innerHTML=(arr||[]).slice().reverse().map(m=>`<div class="msg"><b>${esc(m.sender?.name||'Admin')}</b><br><p>${esc(m.body)}</p><small>${m.createdAt?new Date(m.createdAt).toLocaleString():''}</small></div>`).join('')||'<p class="muted">No messages yet.</p>';}
+  let locating=false;
   async function locationPayload(){
-    const status=await api('/api/workspace/employee/location-status');
-    if(status.required===false)return {};
-    if(status.required!==true)throw Error('Location rule unavailable. Refresh and retry.');
-    if(!status.configured)throw Error('Office location has not been configured. Contact Admin.');
-    if(!navigator.geolocation||!window.isSecureContext)throw Error('Location requires a supported browser over HTTPS.');
-    const position=await new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(resolve,e=>reject(Error(e.code===1?'Location permission denied. Enable location access and try again.':'Unable to obtain an accurate location. Turn on GPS and try again.')),{enableHighAccuracy:true,maximumAge:0,timeout:15000}));
-    return {location:{latitude:position.coords.latitude,longitude:position.coords.longitude,accuracy:position.coords.accuracy,timestamp:position.timestamp}};
+    if(locating)throw Error('A location check is already in progress.');
+    locating=true;
+    const out=$('#locationResult');
+    const progress=message=>{if(out)out.textContent=message;};
+    try{
+      const status=await api('/api/workspace/employee/location-status');
+      if(status.required===false){progress('WFH account. No office location required.');return {};}
+      if(status.required!==true)throw Error('Location rule unavailable. Refresh and retry.');
+      if(!status.configured)throw Error('Office location has not been configured. Contact Admin.');
+      if(!navigator.geolocation||!window.isSecureContext)throw Error('Location requires a supported browser over HTTPS.');
+      progress('Checking location for up to 20 seconds. Keep this page open.');
+      return await new Promise((resolve,reject)=>{
+        let watch,done=false,busy=false,latest=null,lastCall=-Infinity,lastMessage='',serial=0,retry;
+        const finish=(error,payload)=>{
+          if(done)return;
+          done=true;
+          clearTimeout(timer);
+          clearTimeout(retry);
+          if(watch!=null)navigator.geolocation.clearWatch(watch);
+          window.removeEventListener('pagehide',cancel);
+          document.removeEventListener('visibilitychange',visibility);
+          if(error)reject(error);else resolve(payload);
+        };
+        const cancel=()=>finish(Error('Location check cancelled. Please try again.'));
+        const visibility=()=>{if(document.hidden)cancel();};
+        const timer=setTimeout(()=>finish(Error(lastMessage||'No confirmed location after 20 seconds. Enable precise location and retry near a window.')),20000);
+        window.addEventListener('pagehide',cancel);
+        document.addEventListener('visibilitychange',visibility);
+        async function verify(){
+          if(done||busy||!latest)return;
+          const wait=1500-(Date.now()-lastCall);
+          if(wait>0){clearTimeout(retry);retry=setTimeout(verify,wait);return;}
+          busy=true;
+          lastCall=Date.now();
+          const sample=latest,id=serial;
+          try{
+            const result=await api('/api/workspace/employee/location-preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(sample)});
+            if(done)return;
+            if(id!==serial)return;
+            const details=result.distance==null?'':' Distance '+result.distance+' m · Accuracy ±'+result.accuracy+' m · Radius '+result.radius+' m.';
+            if(result.allowed===true&&result.required===true){
+              progress('Location verified.'+details+' '+(result.settings||''));
+              return finish(null,sample);
+            }
+            lastMessage=result.message+details;
+            if(result.distance!=null&&result.distance-result.accuracy>result.radius)return finish(Error(lastMessage));
+            progress('Waiting for a more precise reading…'+details);
+          }catch(e){finish(e);}
+          finally{busy=false;if(!done&&id!==serial)verify();}
+        }
+        try{
+          watch=navigator.geolocation.watchPosition(p=>{
+            if(done||Date.now()-p.timestamp>10000)return;
+            const {latitude,longitude,accuracy}=p.coords;
+            latest={location:{latitude,longitude,accuracy,timestamp:p.timestamp}};
+            serial++;
+            if(accuracy>10){
+              lastMessage='Accuracy ±'+Math.ceil(accuracy)+' m is too low. Enable precise location and retry near a window.';
+              progress('Waiting for better accuracy… ±'+Math.ceil(accuracy)+' m. Aim for ±10 m or better.');
+            }
+            if(accuracy<=10||lastCall===-Infinity)verify();
+          },e=>{
+            if(e.code===1)finish(Error('Location permission denied. Enable precise location access and retry.'));
+          },{enableHighAccuracy:true,maximumAge:0,timeout:20000});
+          if(done&&watch!=null)navigator.geolocation.clearWatch(watch);
+        }catch(e){finish(e);}
+      });
+    }catch(e){progress(e.message);throw e;}
+    finally{locating=false;}
   }
   async function previewLocation(){
     const button=$('#previewLocation'),out=$('#locationResult');
     button.disabled=true;
     out.textContent='Checking the office location rule…';
     try{
-      const payload=await locationPayload();
-      const result=await api('/api/workspace/employee/location-preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
-      const parts=[result.message];
-      if(result.required){
-        if(result.settings)parts.push(result.settings);
-        if(result.distance!=null)parts.push('Distance '+result.distance+' m','Accuracy ±'+result.accuracy+' m');
-        if(result.radius!=null)parts.push('Radius '+result.radius+' m');
-      }
-      out.textContent=parts.join(' · ')+' — No attendance recorded.';
+      await locationPayload();
+      out.textContent+=' No attendance recorded.';
     }catch(e){out.textContent=e.message+' No attendance recorded.';}
     finally{button.disabled=false;}
   }
