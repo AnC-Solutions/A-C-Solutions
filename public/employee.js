@@ -141,11 +141,9 @@
             const {latitude,longitude,accuracy}=p.coords;
             latest={location:{latitude,longitude,accuracy,timestamp:p.timestamp}};
             serial++;
-            if(accuracy>10){
-              lastMessage='Accuracy ±'+Math.ceil(accuracy)+' m is too low. Enable precise location and retry near a window.';
-              progress('Waiting for better accuracy… ±'+Math.ceil(accuracy)+' m. Aim for ±10 m or better.');
-            }
-            if(accuracy<=10||lastCall===-Infinity)verify();
+            // The server uses the office's effective radius and full precision.
+            if(lastCall===-Infinity)progress('Checking location… Accuracy ±'+Math.ceil(accuracy)+' m.');
+            verify();
           },e=>{
             if(e.code===1)finish(Error('Location permission denied. Enable precise location access and retry.'));
           },{enableHighAccuracy:true,maximumAge:0,timeout:20000});

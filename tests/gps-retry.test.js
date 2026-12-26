@@ -7,14 +7,14 @@ function harness(wfh=false){
  if(url.endsWith('location-status'))return {required:!wfh,configured:true};
  assert.ok(url.endsWith('location-preview'));requests++;
  const {accuracy,latitude}=JSON.parse(opts.body).location;
- return {required:true,allowed:accuracy+latitude<=20&&accuracy<=10,distance:latitude,accuracy,radius:20,message:'Unconfirmed location.'};
+ return {required:true,allowed:accuracy+latitude<=50,distance:latitude,accuracy,radius:50,message:'Unconfirmed location.'};
  }};
  vm.runInNewContext(src.slice(src.indexOf('  let locating='),src.indexOf('  async function previewLocation()'))+';this.start=locationPayload;',context);
  return {start:context.start,send(distance,accuracy){now+=2000;read({coords:{latitude:distance,longitude:0,accuracy},timestamp:now});},deny(){fail({code:1});},end(){deadline();},cancel(){listeners.pagehide();},counts:()=>[stop,requests]};
 }
 const flush=()=>new Promise(r=>setImmediate(r));
-test('11 m ±34 m waits for 11 m ±8 m and stops watching',async()=>{const h=harness(),p=h.start();await flush();h.send(11,34);await flush();assert.deepEqual(h.counts(),[0,1]);h.send(11,8);assert.equal((await p).location.accuracy,8);assert.deepEqual(h.counts(),[1,2]);});
-test('no improvement times out without attendance',async()=>{const h=harness(),p=h.start();await flush();h.send(11,34);await flush();h.end();await assert.rejects(p);assert.deepEqual(h.counts(),[1,1]);});
+test('11 m ±44 m waits for 11 m ±34 m and stops watching',async()=>{const h=harness(),p=h.start();await flush();h.send(11,44);await flush();assert.deepEqual(h.counts(),[0,1]);h.send(11,34);assert.equal((await p).location.accuracy,34);assert.deepEqual(h.counts(),[1,2]);});
+test('no improvement times out without attendance',async()=>{const h=harness(),p=h.start();await flush();h.send(11,44);await flush();h.end();await assert.rejects(p);assert.deepEqual(h.counts(),[1,1]);});
 test('outside area rejected',async()=>{const h=harness(),p=h.start();await flush();h.send(200,6);await assert.rejects(p);assert.deepEqual(h.counts(),[1,1]);});
 for(const action of ['deny','cancel'])test(action+' stops GPS',async()=>{const h=harness(),p=h.start();await flush();h[action]();await assert.rejects(p);assert.deepEqual(h.counts(),[1,0]);});
 test('WFH skips location',async()=>{const h=harness(true);await h.start();assert.deepEqual(h.counts(),[0,0]);});
