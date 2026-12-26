@@ -7,7 +7,7 @@ const logger=require('../utils/logger');
 const dateAt=d=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(d);
 const DAY=86400000, MIN=60000;
 let busy=false;
-async function schedule(now=new Date()){
+async function schedule(now=new Date(),throwOnError=false){
   if(busy)return;busy=true;
   try{
     const settings=await prefs();if(!settings.inApp&&!settings.push)return;
@@ -48,6 +48,6 @@ async function schedule(now=new Date()){
       const open=active.filter(r=>r.sessions?.some(s=>s.checkIn&&!s.checkOut)||(!r.sessions?.length&&r.checkIn&&!r.checkOut)).length;
       await publish('summary',null,'summary:'+day,'Daily attendance snapshot',`${day} (23:55 IST snapshot): ${people.length} active employees; ${count('present')} present, ${count('late')} late, ${count('half-day')} half day, ${count('absent')} absent, ${count('leave')} leave, ${count('holiday')} holiday, ${Math.max(0,people.length-active.length)} without a record. ${open} open sessions (including overnight).`,{personal:false,managers:false,admins:true});
     }
-  }catch(e){logger.warn('Notification scheduling failed:',e.code||e.name);}finally{busy=false;}
+  }catch(e){logger.warn('Notification scheduling failed:',e.code||e.name);if(throwOnError)throw e;}finally{busy=false;}
 }
 module.exports={schedule};

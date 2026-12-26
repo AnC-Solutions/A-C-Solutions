@@ -1,5 +1,5 @@
 'use strict';
-const express=require('express'),rateLimit=require('express-rate-limit'),crypto=require('crypto');
+const express=require('express'),crypto=require('crypto');
 const {requireAuth}=require('../middleware/authMiddleware'),{requireAdmin}=require('../middleware/adminMiddleware');
 const {EVENTS,validSubscription,settingsInput}=require('../security/notificationPolicy');
 const {isId}=require('../security/accessPolicy');
@@ -9,7 +9,7 @@ const router=express.Router(), run=fn=>(req,res,next)=>Promise.resolve(fn(req,re
 const bad=(res,msg,status=400)=>res.status(status).json({success:false,message:msg});
 router.use(requireAuth,(req,res,next)=>['admin','employee'].includes(req.user.role)?next():bad(res,'Workspace access required.',403));
 router.use((req,res,next)=>{if(!['GET','HEAD','OPTIONS'].includes(req.method)&&req.get('X-Requested-With')!=='XMLHttpRequest')return bad(res,'Invalid request.',403);next();});
-const limited=rateLimit({windowMs:60000,limit:10,standardHeaders:'draft-7',legacyHeaders:false,keyGenerator:req=>String(req.user._id)});
+const limited=require('../middleware/rateLimiter').sharedLimiter('notifications',60000,10,'Too many notification requests.',req=>String(req.user._id));
 router.get('/settings',run(async(req,res)=>res.json({success:true,company:await svc.prefs(),personal:await svc.prefs(String(req.user._id)),events:Object.entries(EVENTS).map(([key,[label]])=>({key,label})),role:req.user.role,pushAvailable:!!svc.available(),publicKey:svc.available()?process.env.VAPID_PUBLIC_KEY:null})));
 async function savePrefs(req,res,key){let data;try{data=settingsInput(req.body);}catch(e){return bad(res,e.message);}await P.findOneAndUpdate({key},{$set:{push:data.push,inApp:data.inApp,events:Object.entries(data.events).map(([key,enabled])=>({key,enabled}))}},{upsert:true,runValidators:true});res.json({success:true});}
 router.put('/settings/personal',limited,run((req,res)=>savePrefs(req,res,String(req.user._id))));

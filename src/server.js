@@ -11,33 +11,11 @@ async function startServer() {
   try {
     await connectDatabase();
 
-    const {schedule}=require('./services/notificationSchedule');
-    const notificationTimer=setInterval(()=>schedule(),60000);notificationTimer.unref?.();
-    const attendanceTimer = setInterval(() => enforceAbsentForToday().catch(err => logger.warn('Attendance auto-mark check failed:', err.message)), 60 * 1000);
-
-    // Flexible employees who forget to check out are automatically closed at 10h30m.
-    const flexibleAutoCheckoutTimer = setInterval(() => autoCloseLongFlexibleSessions().catch(err => logger.warn('Flexible auto-checkout job failed:', err.message)), 60 * 1000);
-    flexibleAutoCheckoutTimer.unref?.();
-    attendanceTimer.unref?.();
-
-    // In summary mode, send at most one consolidated attendance email per employee per day.
-    // The default is 23:55 IST; configure ATTENDANCE_SUMMARY_HOUR/MINUTE in .env if needed.
-    const emailSummaryTimer = setInterval(async () => {
-      if (environment.attendanceEmailMode !== 'summary') return;
-      try {
-        const nowParts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date());
-        const hour = Number(nowParts.find(x => x.type === 'hour')?.value || -1);
-        const minute = Number(nowParts.find(x => x.type === 'minute')?.value || -1);
-        if (hour === environment.attendanceSummaryHour && minute === environment.attendanceSummaryMinute) {
-          const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
-          const result = await sendDailyAttendanceSummaries(date);
-          if (result.sent) logger.info(`Attendance email summary sent: ${result.sent} employee(s).`);
-        }
-      } catch (err) {
-        logger.warn('Attendance email summary job failed:', err.message);
-      }
-    }, 60 * 1000);
-    emailSummaryTimer.unref?.();
+    const {runMaintenance}=require('./services/maintenance');
+    const tick=()=>runMaintenance().catch(err=>logger.warn('Maintenance failed:',err.name));
+    const maintenanceTimer=setInterval(tick,60000);
+    maintenanceTimer.unref?.();
+    tick();
 
     server = app.listen(environment.port, () => {
       logger.info(`=======================================================`);
@@ -51,10 +29,7 @@ async function startServer() {
     const shutdown = async (signal) => {
       logger.info(`Received ${signal}. Gracefully shutting down...`);
       if (server) {
-        clearInterval(notificationTimer);
-        clearInterval(attendanceTimer);
-        clearInterval(flexibleAutoCheckoutTimer);
-        clearInterval(emailSummaryTimer);
+        clearInterval(maintenanceTimer);
         server.close(async () => {
           logger.info('HTTP server closed.');
           await disconnectDatabase();

@@ -10,7 +10,17 @@ async function prefs(key='company'){
   const row=await Preference.findOne({key}).lean();const base=key==='company'?defaults():personalDefaults();
   return {push:row?.push!==false,inApp:row?.inApp!==false,events:{...base,...Object.fromEntries((row?.events||[]).map(x=>[x.key,x.enabled]))}};
 }
-function available(){return null;}
+let push;
+function available(){
+  if(push!==undefined)return push;
+  if(!process.env.VAPID_PUBLIC_KEY||!process.env.VAPID_PRIVATE_KEY)return (push=null);
+  try{
+    const w=require('web-push');
+    const subject=process.env.VAPID_SUBJECT||(environment.emailFrom?'mailto:'+environment.emailFrom:environment.frontendUrl);
+    w.setVapidDetails(subject,process.env.VAPID_PUBLIC_KEY,process.env.VAPID_PRIVATE_KEY);
+    return (push=w);
+  }catch(e){logger.warn('Web Push configuration invalid:',e.name);return (push=null);}
+}
 async function publish(event,subjectId,key,title,body,{personal=true,managers=true,admins=false,directIds=null,strict=false}={}){
   // Never roll back or report failure for an already committed HR action because a notification failed.
   try{
@@ -30,7 +40,7 @@ async function publish(event,subjectId,key,title,body,{personal=true,managers=tr
     const ops=[];
     for(const r of rows.values()){
       const p=await prefs(String(r.recipient));if(!p.events[event]||!p.inApp)continue;
-      const doc={...r,subject:subject?._id||null,event,key:String(key),title:String(title).slice(0,120),body:String(body).slice(0,1200),expiresAt:new Date(Date.now()+90*DAY),pushState:'skipped',readAt:null};
+      const doc={...r,subject:subject?._id||null,event,key:String(key),title:String(title).slice(0,120),body:String(body).slice(0,1200),expiresAt:new Date(Date.now()+90*DAY),pushState:global.push&&p.push&&available()?'pending':'skipped',readAt:null};
       ops.push({updateOne:{filter:{recipient:r.recipient,key:doc.key},update:{$setOnInsert:doc},upsert:true,timestamps:false}});
       doc.createdAt=new Date();doc.updatedAt=doc.createdAt;
     }
@@ -59,7 +69,7 @@ async function sendToDevice(device,webpush){
   catch(e){if([404,410].includes(e.statusCode))await Subscription.deleteOne({_id:device._id,sessionId:device.sessionId});return false;}
 }
 let delivering=false;
-async function deliver(){if(delivering)return;delivering=true;try{
+async function deliver(throwOnError=false){if(delivering)return;delivering=true;try{
   const webpush=available();if(!webpush)return;
   const now=new Date(),cutoff=new Date(+now-10*60000);
   await Notification.updateMany({pushState:{$in:['pending','claimed']},createdAt:{$lt:cutoff}},{$set:{pushState:'skipped'}});
@@ -77,5 +87,5 @@ async function deliver(){if(delivering)return;delivering=true;try{
     }catch(e){logger.warn('Notification delivery failed:',e.code||e.name);}
     await Notification.updateOne({_id:job._id},{$set:{pushState:sent?'done':'skipped'}});
   }
-}catch(e){logger.warn('Push worker failed:',e.code||e.name);}finally{delivering=false;}}
+}catch(e){logger.warn('Push worker failed:',e.code||e.name);if(throwOnError)throw e;}finally{delivering=false;}}
 module.exports={prefs,publish,visibleFilter,available,sendToDevice,deliver};

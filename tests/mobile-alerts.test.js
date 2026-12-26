@@ -12,6 +12,7 @@ Module._load=function(name,parent,main){
  if(name==='express')return {Router:()=>route};
  if(name==='express-rate-limit')return ()=>()=>{};
  if(name.startsWith('../models/'))return models[name.slice(10)]||{};
+ if(name==='../middleware/rateLimiter')return {sharedLimiter:()=>()=>{}};
  if(name.startsWith('../middleware/'))return {};
  if(name==='../services/notifications')return {visibleFilter:async user=>({recipient:user._id})};
  return original.call(this,name,parent,main);

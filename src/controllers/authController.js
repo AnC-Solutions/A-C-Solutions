@@ -22,27 +22,8 @@ function signToken(user, sessionId) {
   );
 }
 
-function normalizeIp(value) {
-  let ip = String(value || '').trim();
-  if (!ip) return '';
-  ip = ip.replace(/^::ffff:/i, '').replace(/^\[(.*)\]$/, '$1');
-  if (/^\d{1,3}(?:\.\d{1,3}){3}:\d+$/.test(ip)) ip = ip.replace(/:\d+$/, '');
-  return ip;
-}
-function isLocalIp(ip) {
-  return ip === '127.0.0.1' || ip === '::1' || ip === 'localhost';
-}
 function getClientIp(req) {
-  const localPeer = normalizeIp(req.socket?.remoteAddress || '');
-  if (isLocalIp(localPeer)) {
-    const browserPublic = normalizeIp(req.headers['x-local-public-ip'] || '');
-    if (browserPublic && !isLocalIp(browserPublic)) return browserPublic;
-    return localPeer || normalizeIp(req.ip || '—');
-  }
-  const forwarded = String(req.headers['x-forwarded-for'] || '').split(',').map(normalizeIp).filter(Boolean);
-  const candidates = [req.headers['cf-connecting-ip'], req.headers['x-real-ip'], forwarded[0], req.ip]
-    .map(normalizeIp).filter(Boolean);
-  return candidates.find(ip => !isLocalIp(ip)) || candidates[0] || localPeer || '—';
+  return require('../security/trustedIp').trustedIp(req) || '—';
 }
 
 async function register(req, res, next) {
@@ -177,6 +158,8 @@ async function login(req, res, next) {
   const password = String(req.body.password || '');
   const requestedRole = String(req.body.role || '').trim().toLowerCase();
 
+  if (requestedRole === 'client') return res.status(401).json({success:false,error:'Invalid username or password.',message:'Invalid username or password.'});
+
   try {
     if (!identifier || !password) {
       await LoginLog.create({
@@ -206,7 +189,7 @@ async function login(req, res, next) {
     const isValid = await bcrypt.compare(password, user ? user.passwordHash : fallbackHash);
 
     const portalMismatch = requestedRole === 'intern' ? (!user || user.role !== 'employee' || user.employeeType !== 'intern') : requestedRole === 'employee' ? (!user || user.role !== 'employee' || user.employeeType === 'intern') : (requestedRole && (!user || user.role !== requestedRole));
-    if (!user || !isValid || portalMismatch || !adminAccountAllowed(user) || (user.role === 'admin' && Buffer.byteLength(password, 'utf8') > 72)) {
+    if (!user || !isValid || user.role === 'client' || portalMismatch || !adminAccountAllowed(user) || (user.role === 'admin' && Buffer.byteLength(password, 'utf8') > 72)) {
       await LoginLog.create({
         userId: user ? user._id : null,
         username: user ? user.username : identifier,

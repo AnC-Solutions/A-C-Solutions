@@ -1,9 +1,9 @@
+const privateFiles = require('../utils/privateFiles');
 const {notify,stamp,label}=require('../services/notificationEvents');
 const path = require('path');
 const {leaveInput,isHalfLeave,credit,previousHalfDayShift}=require('../utils/leaveAttendance');
 const fs = require('fs');
 const User = require('../models/User');
-const Client = require('../models/Client');
 const Attendance = require('../models/Attendance');
 const Performance = require('../models/Performance');
 const LeaveRequest = require('../models/LeaveRequest');
@@ -47,68 +47,7 @@ function normalizeAttendance(a) {
 }
 function maxCheckIns(employee) { return employee?.allowMultipleCheckIns===true || employee?.allowMultipleLogins===true ? Number(employee?.maxCheckInsPerDay || employee?.maxLoginsPerDay || 1) : 1; }
 async function getRules(){ return (await AttendanceSettings.findOne({key:'company'}).lean()) || {enabled:false,checkInTime:'09:00',graceMinutes:10,checkOutTime:'18:00'}; }
-function normalizeIp(value){
-  let ip=String(value||'').trim();
-  if(!ip) return '';
-  // Strip IPv4-mapped IPv6 and optional IPv6 brackets.
-  ip=ip.replace(/^::ffff:/i,'').replace(/^\[(.*)\]$/,'$1');
-  // Ignore a forwarded host:port form when it is IPv4.
-  if(/^\d{1,3}(?:\.\d{1,3}){3}:\d+$/.test(ip)) ip=ip.replace(/:\d+$/,'');
-  return ip;
-}
-function clientIp(req){
-  // Render (and other trusted reverse proxies) expose the real client IP via
-  // forwarded headers. A browser-supplied public IP is ONLY trusted when the
-  // TCP peer is actually localhost, which is the local-development case.
-  const localPeer = normalizeIp(req.socket?.remoteAddress || '');
-  if(isLocalRequestIp(localPeer)){
-    const browserPublic = normalizeIp(req.headers['x-local-public-ip'] || '');
-    if(browserPublic && !isLocalRequestIp(browserPublic)) return browserPublic;
-    return localPeer || normalizeIp(req.ip || '');
-  }
-
-  const forwarded = String(req.headers['x-forwarded-for'] || '')
-    .split(',')
-    .map(normalizeIp)
-    .filter(Boolean);
-  const candidates = [
-    req.headers['cf-connecting-ip'],
-    req.headers['x-real-ip'],
-    forwarded[0],
-    req.ip
-  ].map(normalizeIp).filter(Boolean);
-  return candidates.find(ip => !isLocalRequestIp(ip)) || candidates[0] || localPeer || '';
-}
-function officeIps(){
-  return String(process.env.OFFICE_WIFI_PUBLIC_IPS||'')
-    .split(',')
-    .map(normalizeIp)
-    .filter(Boolean);
-}
-function isLocalRequestIp(ip){
-  return ip==='127.0.0.1' || ip==='::1' || ip==='localhost';
-}
-function officeNetworkAllowed(req){
-  const configured=officeIps();
-  const detected=clientIp(req);
-  // If office IP restriction is configured, always enforce it, including
-  // localhost development. This prevents localhost from bypassing the rule.
-  if(configured.length) return configured.includes(detected);
-  // Preserve the previous development convenience only when no office IP
-  // restriction has been configured at all.
-  return !environment.isProduction;
-}
-function officeNetworkStatus(req){
-  const detected=clientIp(req);
-  const configured=officeIps();
-  return {
-    allowed:officeNetworkAllowed(req),
-    detectedIp:detected,
-    configuredIps:configured,
-    production:environment.isProduction,
-    local:isLocalRequestIp(detected)
-  };
-}
+const {requiresLocation,attendanceLocationError}=require('../security/geofence');
 async function applicableHoliday(date, employee){
   const h=await Holiday.findOne({date}).lean();
   if(h && (h.appliesTo==='all' || h.appliesTo===employee.employeeType)) return h;
@@ -199,7 +138,7 @@ async function autoCloseLongFlexibleSessions() {
       break;
     }
     if (!changed) continue;
-    await attendance.save();
+    try{await attendance.save();}catch(e){if(e.name==='VersionError')continue;throw e;}
     closed++;
     await notify('check-out',employee._id,`checkout:${attendance._id}:${stamp(automaticCheckout)}`,'Automatic check-out',`${employee.name||'Employee'}: flexible session automatically closed for shift ${attendance.date}.`);
     if (employee.email) {
@@ -239,12 +178,11 @@ async function employeeDashboard(req,res,next){
     if(req.user.role!=='employee') return res.status(403).json({success:false,message:'Employee access required.'});
     const employee=req.user;
     const todayDate = today();
-    const [attendance, todayAttendance, performances, leaves, clients]=await Promise.all([
+    const [attendance, todayAttendance, performances, leaves]=await Promise.all([
       Attendance.find({employee:employee._id}).sort({date:-1}).limit(60).lean(),
       Attendance.findOne({employee:employee._id,date:todayDate}).lean(),
-      Performance.find({employee:employee._id}).sort({reviewDate:-1}).limit(20).populate('reviewedBy','name username').lean(),
-      LeaveRequest.find({employee:employee._id}).sort({createdAt:-1}).limit(30).lean(),
-      Client.find({_id:{$in:employee.assignedClients||[]}}).sort({companyName:1}).lean()
+      Performance.find({employee:employee._id}).select('-clientHandling').sort({reviewDate:-1}).limit(20).populate('reviewedBy','name username').lean(),
+      LeaveRequest.find({employee:employee._id}).sort({createdAt:-1}).limit(30).lean()
     ]);
     const activeAttendance = attendance.find(a => hasOpenSession(a)) || await previousHalfDayAttendance(employee,todayDate) || todayAttendance || null;
     const todayHoliday = await applicableHoliday(todayDate, employee);
@@ -254,7 +192,7 @@ async function employeeDashboard(req,res,next){
     const attendanceWithDuration = attendance.map(a => { const n=normalizeAttendance(a); const overtimeSeconds=n.status==='half-day' ? 0 : Math.max(0,n.totalWorkingSeconds-scheduledSeconds); return {...n,overtimeSeconds,overtime:formatDuration(overtimeSeconds)}; });
     const messages=await Message.find({channel:'public'}).sort({createdAt:-1}).limit(50).populate('sender','name role').lean();
     const privateMessages=await Message.find({channel:'private',$or:[{sender:employee._id,recipient:null},{sender:employee._id},{recipient:employee._id}]}).sort({createdAt:-1}).limit(100).populate('sender','name role').lean();
-    res.json({success:true,user:safeUser(employee),schedule:employeeSchedule(employee),today:todayDate,todayAttendance:todayNormalized,attendance:attendanceWithDuration,todayWorkingSeconds,todayWorkingDuration:formatDuration(todayWorkingSeconds),performances,leaves,clients,messages,privateMessages});
+    res.json({success:true,user:safeUser(employee),schedule:employeeSchedule(employee),today:todayDate,todayAttendance:todayNormalized,attendance:attendanceWithDuration,todayWorkingSeconds,todayWorkingDuration:formatDuration(todayWorkingSeconds),performances,leaves,messages,privateMessages});
   }catch(e){next(e)}
 }
 
@@ -270,19 +208,13 @@ async function todayAttendance(req,res,next){
   }catch(e){next(e)}
 }
 
-async function clientDashboard(req,res,next){
-  try{
-    const u=req.user;
-    const client= u.clientId ? await Client.findById(u.clientId).populate('assignedEmployees','name username employeeId department designation') : null;
-    res.json({success:true,user:safeUser(u),client});
-  }catch(e){next(e)}
-}
 
-async function officeNetworkStatusEndpoint(req,res,next){
-  try {
-    if(req.user.role!=='employee') return res.status(403).json({success:false,message:'Employee access required.'});
-    res.json({success:true, ...officeNetworkStatus(req)});
-  } catch(e){ next(e); }
+async function locationStatusEndpoint(req,res,next){
+ try{
+  if(req.user.role!=='employee')return res.status(403).json({success:false,message:'Employee access required.'});
+  const configured=!!await require('../models/OfficeGeofence').exists({_id:'company'});
+  res.json({success:true,mode:'location',required:requiresLocation(req.user),configured});
+ }catch(e){next(e);}
 }
 
 async function checkIn(req,res,next){
@@ -290,7 +222,8 @@ async function checkIn(req,res,next){
     await enforceAbsentForToday();
     if(req.user.role!=='employee') return res.status(403).json({success:false,message:'Employee access required.'});
     let date=today();
-    if((req.user.employeeType==='employee' || req.user.employeeType==='intern') && !officeNetworkAllowed(req)) return res.status(403).json({success:false,message:`Check-in is allowed only from the authorized company office network. Detected network IP: ${clientIp(req) || 'unknown'}. Connect to company Wi-Fi and try again.`});
+    const locationError=await attendanceLocationError(req.user,req.body?.location);
+    if(locationError)return res.status(403).json({success:false,message:locationError});
     const schedule=employeeSchedule(req.user);
     const nowStamp=new Date();
     const previous=await previousHalfDayAttendance(req.user,date);
@@ -340,7 +273,8 @@ async function checkOut(req,res,next){
   try{
     if(req.user.role!=='employee') return res.status(403).json({success:false,message:'Employee access required.'});
     const date=today();
-    if((req.user.employeeType==='employee' || req.user.employeeType==='intern') && !officeNetworkAllowed(req)) return res.status(403).json({success:false,message:`Check-out is allowed only from the authorized company office network. Detected network IP: ${clientIp(req) || 'unknown'}. Connect to company Wi-Fi and try again.`});
+    const locationError=await attendanceLocationError(req.user,req.body?.location);
+    if(locationError)return res.status(403).json({success:false,message:locationError});
     const attendanceToday=await Attendance.findOne({employee:req.user._id,date});
     const openAttendance=await Attendance.findOne({employee:req.user._id,'sessions':{$elemMatch:{checkOut:null}}}).sort({date:-1,createdAt:-1});
     const attendance=openAttendance || attendanceToday;
@@ -369,13 +303,15 @@ async function checkOut(req,res,next){
   }catch(e){next(e)}
 }
 
-async function applyLeave(req,res,next){try{
+async function applyLeave(req,res,next){let proofPath='';let committed=false;try{
   if(req.user.role!=='employee')return res.status(403).json({success:false,message:'Employee access required.'});
   let input;try{input=leaveInput(req.body,today());}catch(e){return res.status(e.status||400).json({success:false,message:e.message});}
-  const leave=await LeaveRequest.create({employee:req.user._id,...input,proofPath:req.file?req.file.path:'',proofOriginalName:req.file?req.file.originalname:''});
+  if(req.file) proofPath=await privateFiles.save(req.file);
+  const leave=await LeaveRequest.create({employee:req.user._id,...input,proofPath,proofOriginalName:req.file?req.file.originalname:''});
+  committed=true;
   await notify('leave.'+leave.type,req.user._id,'leave-request:'+leave._id,`${label(leave.type)} leave request`,`${req.user.name} submitted a ${label(leave.type)} leave request. Review it in the leave inbox.`,{personal:false});
   res.status(201).json({success:true,leave});
-}catch(e){next(e)}}
+}catch(e){if(proofPath&&!committed){try{await privateFiles.remove(proofPath)}catch(_){}}next(e)}}
 
 async function getPublicMessages(req,res,next){try{const messages=await Message.find({channel:'public'}).sort({createdAt:-1}).limit(100).populate('sender','name role');res.json({success:true,messages})}catch(e){next(e)}}
 async function getPrivateMessages(req,res,next){try{const admin=await User.findOne({role:'admin',isActive:true}).select('_id name username'); const messages=await Message.find({channel:'private',$or:[{sender:req.user._id,recipient:admin?admin._id:null},{sender:admin?admin._id:null,recipient:req.user._id}]}).sort({createdAt:1}).populate('sender','name role');res.json({success:true,messages,admin})}catch(e){next(e)}}
@@ -383,7 +319,7 @@ async function sendMessage(req,res,next){try{
   const {body,channel}=req.body;
   if(!body||!body.trim()) return res.status(400).json({success:false,message:'Message cannot be empty.'});
   if(channel==='public'){
-    if(req.user.role!=='admin'&&req.user.role!=='employee') return res.status(403).json({success:false,message:'Public employee room is not available to clients.'});
+    if(req.user.role!=='admin'&&req.user.role!=='employee') return res.status(403).json({success:false,message:'Employee or administrator access required.'});
     const m=await Message.create({sender:req.user._id,channel:'public',body:body.trim()}); await require('../services/staffAlerts').messageCreated(m,User,notify); return res.status(201).json({success:true,message:m});
   }
   const admin=await User.findOne({role:'admin',isActive:true}); if(!admin)return res.status(500).json({success:false,message:'Admin account unavailable.'});
@@ -446,4 +382,4 @@ async function sendDailyAttendanceSummaries(targetDate=today()) {
   return {processed:rows.length,sent};
 }
 
-module.exports={officeNetworkStatusEndpoint, enforceAbsentForToday, autoCloseLongFlexibleSessions, sendDailyAttendanceSummaries,employeeDashboard,todayAttendance,clientDashboard,checkIn,checkOut,applyLeave,getPublicMessages,getPrivateMessages,sendMessage,getProfileImage};
+module.exports={locationStatusEndpoint, enforceAbsentForToday, autoCloseLongFlexibleSessions, sendDailyAttendanceSummaries,employeeDashboard,todayAttendance,checkIn:require('../services/operationLease').guardAttendance(checkIn),checkOut:require('../services/operationLease').guardAttendance(checkOut),applyLeave,getPublicMessages,getPrivateMessages,sendMessage,getProfileImage};

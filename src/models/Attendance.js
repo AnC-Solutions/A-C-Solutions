@@ -23,7 +23,15 @@ const attendanceSchema = new mongoose.Schema({
   creditedWorkingSeconds: { type: Number, default: 0, min: 0 },
   attendanceFraction: { type: Number, default: 1, min: 0, max: 1 },
   autoCheckoutReason: { type: String, default: '' }
-}, { timestamps: true });
+}, { timestamps: true, optimisticConcurrency: true });
+attendanceSchema.pre(['findOneAndUpdate','updateOne','updateMany'],function(){
+  const update=this.getUpdate();
+  if(!update||Array.isArray(update))return;
+  // Upserts initialize version to 1; all other query updates invalidate stale documents.
+  update.$inc={...update.$inc,__v:1};
+  if(update.$setOnInsert)delete update.$setOnInsert.__v;
+  this.setUpdate(update);
+});
 attendanceSchema.index({ employee: 1, date: 1 }, { unique: true });
 attendanceSchema.index({ date: -1, status: 1 });
 module.exports = mongoose.model('Attendance', attendanceSchema);

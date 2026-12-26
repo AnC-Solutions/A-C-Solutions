@@ -1,3 +1,4 @@
+const privateFiles = require('../utils/privateFiles');
 const User = require('../models/User');
 const LoginLog = require('../models/LoginLog');
 const InternshipApplication = require('../models/InternshipApplication');
@@ -66,9 +67,9 @@ async function getUsers(req, res, next) {
     const filter = {};
     if (search) {
       filter.$or = [
-        { name: { $regex: search, $options: 'i' } },
-        { email: { $regex: search, $options: 'i' } },
-        { username: { $regex: search, $options: 'i' } }
+        { name: { $regex: String(search).slice(0,200).replace(/[.*+?^${}()|[\]\\]/g,'\\$&'), $options: 'i' } },
+        { email: { $regex: String(search).slice(0,200).replace(/[.*+?^${}()|[\]\\]/g,'\\$&'), $options: 'i' } },
+        { username: { $regex: String(search).slice(0,200).replace(/[.*+?^${}()|[\]\\]/g,'\\$&'), $options: 'i' } }
       ];
     }
     if (role) filter.role = role;
@@ -157,9 +158,9 @@ async function getInternships(req, res, next) {
     const filter = {};
     if (search) {
       filter.$or = [
-        { fullName: { $regex: search, $options: 'i' } },
-        { email: { $regex: search, $options: 'i' } },
-        { college: { $regex: search, $options: 'i' } }
+        { fullName: { $regex: String(search).slice(0,200).replace(/[.*+?^${}()|[\]\\]/g,'\\$&'), $options: 'i' } },
+        { email: { $regex: String(search).slice(0,200).replace(/[.*+?^${}()|[\]\\]/g,'\\$&'), $options: 'i' } },
+        { college: { $regex: String(search).slice(0,200).replace(/[.*+?^${}()|[\]\\]/g,'\\$&'), $options: 'i' } }
       ];
     }
     if (domain) filter.domain = domain;
@@ -238,7 +239,7 @@ async function deleteInternship(req, res, next) {
       return res.status(404).json({ success: false, message: 'Application not found.' });
     }
     if (deleted.resumePath) {
-      try { await require('fs').promises.unlink(require('path').resolve(deleted.resumePath)); } catch (err) { if (err.code !== 'ENOENT') console.warn('Could not remove resume:', err.message); }
+      try { await privateFiles.remove(deleted.resumePath); } catch (err) { if (err.code !== 'ENOENT') console.warn('Could not remove resume:', err.message); }
     }
     return res.json({ success: true, message: 'Application deleted successfully.' });
   } catch (err) {
@@ -257,9 +258,9 @@ async function getContacts(req, res, next) {
     const filter = {};
     if (search) {
       filter.$or = [
-        { name: { $regex: search, $options: 'i' } },
-        { email: { $regex: search, $options: 'i' } },
-        { subject: { $regex: search, $options: 'i' } }
+        { name: { $regex: String(search).slice(0,200).replace(/[.*+?^${}()|[\]\\]/g,'\\$&'), $options: 'i' } },
+        { email: { $regex: String(search).slice(0,200).replace(/[.*+?^${}()|[\]\\]/g,'\\$&'), $options: 'i' } },
+        { subject: { $regex: String(search).slice(0,200).replace(/[.*+?^${}()|[\]\\]/g,'\\$&'), $options: 'i' } }
       ];
     }
     if (status) filter.status = status;
@@ -338,9 +339,9 @@ async function getEnquiries(req, res, next) {
     const filter = {};
     if (search) {
       filter.$or = [
-        { name: { $regex: search, $options: 'i' } },
-        { email: { $regex: search, $options: 'i' } },
-        { domain: { $regex: search, $options: 'i' } }
+        { name: { $regex: String(search).slice(0,200).replace(/[.*+?^${}()|[\]\\]/g,'\\$&'), $options: 'i' } },
+        { email: { $regex: String(search).slice(0,200).replace(/[.*+?^${}()|[\]\\]/g,'\\$&'), $options: 'i' } },
+        { domain: { $regex: String(search).slice(0,200).replace(/[.*+?^${}()|[\]\\]/g,'\\$&'), $options: 'i' } }
       ];
     }
     if (domain) filter.domain = domain;
@@ -419,10 +420,10 @@ async function getLoginLogs(req, res, next) {
     const filter = {};
     if (search) {
       filter.$or = [
-        { username: { $regex: search, $options: 'i' } },
-        { email: { $regex: search, $options: 'i' } },
-        { ip: { $regex: search, $options: 'i' } },
-        { role: { $regex: search, $options: 'i' } }
+        { username: { $regex: String(search).slice(0,200).replace(/[.*+?^${}()|[\]\\]/g,'\\$&'), $options: 'i' } },
+        { email: { $regex: String(search).slice(0,200).replace(/[.*+?^${}()|[\]\\]/g,'\\$&'), $options: 'i' } },
+        { ip: { $regex: String(search).slice(0,200).replace(/[.*+?^${}()|[\]\\]/g,'\\$&'), $options: 'i' } },
+        { role: { $regex: String(search).slice(0,200).replace(/[.*+?^${}()|[\]\\]/g,'\\$&'), $options: 'i' } }
       ];
     }
     if (success !== undefined && success !== '') {
@@ -452,7 +453,7 @@ async function getInternshipResume(req, res, next) {
   try {
     const application = await InternshipApplication.findById(req.params.id);
     if (!application || !application.resumePath) return res.status(404).json({success:false,message:'Resume not found.'});
-    return res.sendFile(require('path').resolve(application.resumePath), { headers: { 'Content-Disposition': `inline; filename=\"${require('path').basename(application.resumeOriginalName || 'resume')}\"` } }, err => { if (err) next(err); });
+    return await privateFiles.send(res, application.resumePath, application.resumeOriginalName || 'resume');
   } catch (err) { next(err); }
 }
 

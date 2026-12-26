@@ -7,19 +7,21 @@
     "dev": "node server.js",
     "create-admin": "node scripts/create-admin.js",
     "test": "node tests/api.test.js && node tests/attendance-email.test.js",
-    "test:access": "node --test tests/access-management.test.js"
+    "test:access": "node --test tests/access-management.test.js",
+    "test:vercel": "node --test tests/vercel-compat.test.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.6",
     "dotenv": "^16.4.7",
-    "express": "^4.21.2",
+    "express": "4.22.3",
     "express-rate-limit": "^7.5.0",
     "helmet": "^8.3.0",
-    "jsonwebtoken": "^9.0.2",
-    "mongoose": "^9.10.1",
-    "nodemailer": "^6.10.1"
+    "jsonwebtoken": "9.0.3",
+    "mongoose": "9.13.6",
+    "nodemailer": "11.2.0",
+    "web-push": "^4.0.0"
   },
   "devDependencies": {
     "mongodb-memory-server": "^11.2.0"

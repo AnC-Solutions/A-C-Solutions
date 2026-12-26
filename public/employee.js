@@ -1,6 +1,6 @@
 (() => {
   'use strict';
-  let data = {attendance:[],performances:[],leaves:[],clients:[],messages:[],privateMessages:[],todayAttendance:null};
+  let data = {attendance:[],performances:[],leaves:[],messages:[],privateMessages:[],todayAttendance:null};
   const $=s=>document.querySelector(s);
   const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   async function api(url,opt={}){
@@ -74,47 +74,39 @@
       if($('#present'))$('#present').textContent=(d.attendance||[]).length;
       if($('#score'))$('#score').textContent=d.performances?.[0]?d.performances[0].overallScore+'/100':'—';
       if($('#leaveCount'))$('#leaveCount').textContent=(d.leaves||[]).length;
-      if($('#clientCount'))$('#clientCount').textContent=(d.clients||[]).length;
       if($('#todayLoginDuration'))$('#todayLoginDuration').textContent=d.todayWorkingDuration||'0h 00m';
       renderAttendance(); updateAttendanceButtons();
-      if($('#performance'))$('#performance').innerHTML=(d.performances||[]).map(p=>`<div class="card"><b>${esc(p.overallScore)}/100</b><p>Attendance ${esc(p.attendanceScore)} · Quality ${esc(p.workQuality)} · Punctuality ${esc(p.punctuality)} · Client handling ${esc(p.clientHandling)}</p><small>${esc(p.remarks||'No remarks')}</small></div>`).join('')||'<p class="muted">No performance review yet.</p>';
-      if($('#clients'))$('#clients').innerHTML=(d.clients||[]).map(c=>`<tr><td>${esc(c.companyName)}</td><td>${esc(c.service)}</td><td>${esc(c.contactPerson)}<br>${esc(c.phone||c.email||'')}</td></tr>`).join('')||'<tr><td colspan="3">No assigned clients.</td></tr>';
+      if($('#performance'))$('#performance').innerHTML=(d.performances||[]).map(p=>`<div class="card"><b>${esc(p.overallScore)}/100</b><p>Attendance ${esc(p.attendanceScore)} · Quality ${esc(p.workQuality)} · Punctuality ${esc(p.punctuality)}</p><small>${esc(p.remarks||'No remarks')}</small></div>`).join('')||'<p class="muted">No performance review yet.</p>';
       if($('#leaves'))$('#leaves').innerHTML=(d.leaves||[]).map(l=>`<div class="card" style="margin-bottom:8px"><b>${l.type==='half-day'?'Half Day':l.type==='emergency'?'Emergency':'Advance'} Leave</b> <span class="badge">${esc(l.status)}</span><p>${esc(String(l.fromDate).slice(0,10))}${l.type==='half-day'?' '+esc(l.fromTime):''} – ${esc(String(l.toDate).slice(0,10))}${l.type==='half-day'?' '+esc(l.toTime)+' IST · Shift: '+esc(l.shiftDate):''}</p><small>${esc(l.reason)}</small></div>`).join('')||'<p class="muted">No leave requests.</p>';
       renderMessages('#privateMessages',d.privateMessages);renderMessages('#publicMessages',d.messages);
       return true;
     }catch(e){note('Employee data could not be loaded: '+e.message);return false;}
   }
   function renderMessages(sel,arr){const el=$(sel);if(!el)return;el.innerHTML=(arr||[]).slice().reverse().map(m=>`<div class="msg"><b>${esc(m.sender?.name||'Admin')}</b><br><p>${esc(m.body)}</p><small>${m.createdAt?new Date(m.createdAt).toLocaleString():''}</small></div>`).join('')||'<p class="muted">No messages yet.</p>';}
-  let localPublicIpCache = null;
-  async function getLocalPublicIp(){
-    if(localPublicIpCache) return localPublicIpCache;
-    try{
-      const r=await fetch('https://api.ipify.org?format=json',{cache:'no-store'});
-      if(!r.ok) throw new Error('Public IP lookup failed');
-      const d=await r.json();
-      const ip=String(d.ip||'').trim();
-      if(ip) localPublicIpCache=ip;
-    }catch(_e){}
-    return localPublicIpCache || '';
+  async function locationPayload(){
+    const status=await api('/api/workspace/employee/location-status');
+    if(!status.required)return {};
+    if(!status.configured)throw Error('Office location has not been configured. Contact Admin.');
+    if(!navigator.geolocation||!window.isSecureContext)throw Error('Location requires a supported browser over HTTPS.');
+    const position=await new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(resolve,e=>reject(Error(e.code===1?'Location permission denied. Enable location access and try again.':'Unable to obtain an accurate location. Turn on GPS and try again.')),{enableHighAccuracy:true,maximumAge:0,timeout:15000}));
+    return {location:{latitude:position.coords.latitude,longitude:position.coords.longitude,accuracy:position.coords.accuracy,timestamp:position.timestamp}};
   }
   async function checkIn(){
     const b=$('#checkInBtn'); if(b)b.disabled=true;
-    note('Checking office network and recording check-in…');
+    note('Verifying attendance location and recording check-in…');
     try{
-      const publicIp=await getLocalPublicIp();
-      const headers=publicIp?{'X-Local-Public-IP':publicIp}:{};
-      const r=await api('/api/workspace/employee/check-in',{method:'POST',headers});
+      const payload=await locationPayload();
+      const r=await api('/api/workspace/employee/check-in',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
       data.todayAttendance=r.attendance||null;note(r.message||'Check-in recorded successfully.',true);await Promise.all([loadToday(),loadDashboard()]);
     }
     catch(e){note(e.message);await loadToday();}
   }
   async function checkOut(){
     const b=$('#checkOutBtn'); if(b)b.disabled=true;
-    note('Checking office network and recording check-out…');
+    note('Verifying attendance location and recording check-out…');
     try{
-      const publicIp=await getLocalPublicIp();
-      const headers=publicIp?{'X-Local-Public-IP':publicIp}:{};
-      const r=await api('/api/workspace/employee/check-out',{method:'POST',headers});
+      const payload=await locationPayload();
+      const r=await api('/api/workspace/employee/check-out',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
       data.todayAttendance=r.attendance||null;
       note(r.message||'Check-out recorded successfully.',true);
       await Promise.all([loadToday(),loadDashboard()]);
@@ -127,7 +119,7 @@
     const leaveForm=$('#leaveForm');
     const syncHalfLeave=()=>{if(!leaveForm)return;const half=leaveForm.elements.type.value==='half-day';for(const [id,name] of [['halfShiftLabel','shiftDate'],['halfFromLabel','fromTime'],['halfToLabel','toTime']]){const label=$('#'+id),field=leaveForm.elements[name];label.hidden=!half;label.style.display=half?'':'none';field.disabled=!half;field.required=half;}$('#halfLeaveHint').hidden=!half;$('#halfLeaveHint').style.display=half?'':'none';if(half&&!leaveForm.elements.shiftDate.value)leaveForm.elements.shiftDate.value=leaveForm.elements.fromDate.value;};
     leaveForm?.elements.type.addEventListener('change',syncHalfLeave);leaveForm?.elements.fromDate.addEventListener('change',()=>{if(!leaveForm.elements.shiftDate.value)leaveForm.elements.shiftDate.value=leaveForm.elements.fromDate.value;if(!leaveForm.elements.toDate.value)leaveForm.elements.toDate.value=leaveForm.elements.fromDate.value;});syncHalfLeave();
-    $('#leaveForm')?.addEventListener('submit' ,async e=>{e.preventDefault();try{await api('/api/workspace/employee/leave',{method:'POST',body:new FormData(e.target)});note('Leave request submitted.',true);e.target.reset();syncHalfLeave();await loadDashboard()}catch(x){note(x.message)}});
+    $('#leaveForm')?.addEventListener('submit' ,async e=>{e.preventDefault();try{const form=new FormData(e.target);for(const value of form.values()){if(value instanceof File&&value.size>4*1024*1024)throw new Error('Proof file must be 4 MB or smaller.');}await api('/api/workspace/employee/leave',{method:'POST',body:form});note('Leave request submitted.',true);e.target.reset();syncHalfLeave();await loadDashboard()}catch(x){note(x.message)}});
     $('#privateForm')?.addEventListener('submit',e=>{e.preventDefault();send(e.target,'private')});
     $('#publicForm')?.addEventListener('submit',e=>{e.preventDefault();send(e.target,'public')});
 

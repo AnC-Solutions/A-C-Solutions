@@ -17,7 +17,7 @@ const workspaceRoutes = require('./routes/workspaceRoutes');
 const workspaceAdminRoutes = require('./routes/workspaceAdminRoutes');
 const { requireAuth } = require('./middleware/authMiddleware');
 const { requireAdmin } = require('./middleware/adminMiddleware');
-const { errorHandler } = require('./middleware/errorMiddleware');
+const { errorHandler, notFoundHandler } = require('./middleware/errorMiddleware');
 const authController = require('./controllers/authController');
 const { authLimiter, registerLimiter } = require('./middleware/rateLimiter');
 
@@ -34,7 +34,7 @@ app.use(helmet({
       styleSrc: ["'self'", "'unsafe-inline'"],
       imgSrc: ["'self'", 'data:', 'blob:', 'https://res.cloudinary.com', 'https://*.cloudinary.com'],
       fontSrc: ["'self'", 'data:'],
-      connectSrc: ["'self'", environment.frontendUrl, ...environment.corsOrigins, 'https://api.ipify.org'],
+      connectSrc: ["'self'", environment.frontendUrl, ...environment.corsOrigins],
       objectSrc: ["'none'"],
       baseUri: ["'self'"],
       formAction: ["'self'"],
@@ -53,13 +53,14 @@ app.use(cors({
   },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'X-Local-Public-IP']
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With']
 }));
 
 app.disable('x-powered-by');
 app.use(express.json({ limit: '100kb', strict: true }));
 app.use(express.urlencoded({ extended: false, limit: '100kb' }));
 app.use(cookieParser());
+app.use('/api', require('./middleware/requestSecurity').requestSecurity);
 
 // Lightweight built-in gzip compression. This avoids another runtime
 // dependency while shrinking HTML/CSS/JS/JSON/SVG responses substantially.
@@ -125,7 +126,14 @@ app.use(express.static(publicDir, {
   }
 }));
 
+// Retired portal URLs are never authenticated or routed to legacy controllers.
+app.use(['/client','/client-login','/api/workspace/client','/api/workspace-admin/clients'], notFoundHandler);
 app.use('/api', healthRoutes);
+app.post('/api/internal/maintenance',async(req,res,next)=>{
+  const worker=require('./services/maintenance');
+  if(!worker.authorized(req.get('authorization')))return res.status(401).json({success:false,message:'Access denied.'});
+  try{const result=await worker.runMaintenance();res.status(Object.values(result.jobs||{}).some(v=>!v)?503:200).json({success:true,...result});}catch(e){next(e);}
+});
 app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/internships', internshipRoutes);
@@ -159,15 +167,13 @@ app.get('/portal', requireAuth, (req, res) => {
 app.get('/admin', requireAuth, requireAdmin, (req, res) => res.sendFile(path.join(publicDir, 'admin.html')));
 app.get('/employee-login', (req,res)=>res.sendFile(path.join(publicDir,'employee-login.html')));
 app.get('/intern-login',(req,res)=>res.sendFile(path.join(publicDir,'intern-login.html')));
-app.get('/client-login', (req,res)=>res.sendFile(path.join(publicDir,'client-login.html')));
 app.get('/admin-login', (req,res)=>res.sendFile(path.join(publicDir,'admin-login.html')));
 app.get('/admin-workspace', requireAuth, requireAdmin, (req,res)=>res.sendFile(path.join(publicDir,'admin-workspace.html')));
 app.get('/employee', requireAuth, (req,res)=> req.user.role==='employee' ? res.sendFile(path.join(publicDir,'employee.html')) : res.redirect('/login.html'));
 app.get('/intern', requireAuth, (req,res)=> req.user.role==='employee' && req.user.employeeType==='intern' ? res.sendFile(path.join(publicDir,'employee.html')) : res.redirect('/login.html'));
 app.get('/management', requireAuth, (req,res)=> req.user.role==='employee' ? res.sendFile(path.join(publicDir,'management.html')) : res.redirect('/login.html'));
-app.get('/client', requireAuth, (req,res)=> req.user.role==='client' ? res.sendFile(path.join(publicDir,'client.html')) : res.redirect('/login.html'));
 
-app.use('/api/*', (req, res) => res.status(404).json({ success:false, message:`API endpoint not found: ${req.method} ${req.originalUrl}` }));
+app.use('/api/*', notFoundHandler);
 app.use(errorHandler);
 
 module.exports = app;

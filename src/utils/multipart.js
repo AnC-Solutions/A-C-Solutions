@@ -1,8 +1,7 @@
-const fs = require('fs');
 const path = require('path');
 
 function createMultipartParser({ uploadDir, maxFileSize = 8 * 1024 * 1024, allowedExtensions = [] }) {
-  fs.mkdirSync(uploadDir, { recursive: true });
+  maxFileSize = Math.min(maxFileSize, 4 * 1024 * 1024);
 
   return function parseMultipart(req, res, next) {
     const contentType = String(req.headers['content-type'] || '');
@@ -14,8 +13,8 @@ function createMultipartParser({ uploadDir, maxFileSize = 8 * 1024 * 1024, allow
     if (!match) return next(new Error('Multipart boundary missing.'));
     const boundary = Buffer.from('--' + (match[1] || match[2]));
     const body = raw;
-    const fields = {};
-    const files = {};
+    const fields = Object.create(null);
+    const files = Object.create(null);
     let pos = 0;
 
     while ((pos = body.indexOf(boundary, pos)) !== -1) {
@@ -33,10 +32,11 @@ function createMultipartParser({ uploadDir, maxFileSize = 8 * 1024 * 1024, allow
       const nameMatch = headers.match(/name="([^"]+)"/i);
       if (!nameMatch) continue;
       const fieldName = nameMatch[1];
+      if(!/^[A-Za-z0-9_-]+$/.test(fieldName)||['constructor','prototype','__proto__'].includes(fieldName))return res.status(400).json({success:false,message:'Invalid multipart field.'});
       const fileMatch = headers.match(/filename="([^"]*)"/i);
 
       if (fileMatch && fileMatch[1]) {
-        const originalName = path.basename(fileMatch[1]);
+        const originalName = path.basename(fileMatch[1].replace(/\\/g, "/"));
         const ext = path.extname(originalName).toLowerCase();
         if (!allowedExtensions.includes(ext)) {
           return res.status(400).json({ success: false, message: `Unsupported file type for ${fieldName}. Allowed: ${allowedExtensions.join(', ')}` });
@@ -45,9 +45,7 @@ function createMultipartParser({ uploadDir, maxFileSize = 8 * 1024 * 1024, allow
           return res.status(400).json({ success: false, message: `${fieldName} must be ${Math.round(maxFileSize / 1024 / 1024)} MB or smaller.` });
         }
         const filename = `${Date.now()}-${Math.random().toString(36).slice(2)}${ext}`;
-        const filePath = path.join(uploadDir, filename);
-        fs.writeFileSync(filePath, content);
-        files[fieldName] = { path: filePath, originalname: originalName, filename, size: content.length, extension: ext };
+        files[fieldName] = { buffer: content, originalname: originalName, filename, size: content.length, extension: ext };
       } else {
         fields[fieldName] = content.toString('utf8').trim();
       }
