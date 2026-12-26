@@ -80,13 +80,12 @@ async function uploadProfilePhoto(req, res, next) {
     if (user.profileImageUrl || user.profileImageFilename || user.profileImagePublicId) {
       return res.status(403).json({ success:false, message:'Your profile picture is already set. Only an administrator can update it.' });
     }
-    const result = await uploadProfileImage(await fs.promises.readFile(file.path), file.extension || '.jpg', `ac-solutions-profiles/${user._id}-${Date.now()}`);
+    const result = await uploadProfileImage(file.buffer, file.extension || '.jpg', `ac-solutions-profiles/${user._id}-${Date.now()}`);
     if (!result?.secure_url) return res.status(503).json({success:false,message:'Profile image storage is not configured. Please contact Admin.'});
     user.profileImageUrl = result.secure_url;
     user.profileImagePublicId = result.public_id || '';
     user.profileImageFilename = '';
     await user.save();
-    try { await fs.promises.unlink(file.path); } catch (_) {}
     return res.json({ success:true, message:'Profile picture added successfully.', user:user.toSafeObject() });
   } catch (err) { next(err); }
 }

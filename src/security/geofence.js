@@ -1,4 +1,7 @@
 const Office=require('../models/OfficeGeofence');
+// Admin-saved settings take priority over the supplied Maps pin.
+const defaultOffice=Object.freeze({latitude:18.008877,longitude:79.534257,radius:150});
+async function officeLocation(){return (await Office.findById('company').lean())??defaultOffice;}
 const finite=(n,min,max)=>typeof n==='number'&&Number.isFinite(n)&&n>=min&&n<=max;
 function validConfig(c){return !!c&&finite(c.latitude,-90,90)&&finite(c.longitude,-180,180)&&finite(c.radius,25,2000);}
 function requiresLocation(user){return ['employee','intern'].includes(user?.employeeType);}
@@ -16,6 +19,6 @@ function verifyLocation(config,location,now=Date.now()){
 }
 async function attendanceLocationError(user,location){
  if(!requiresLocation(user))return null;
- return verifyLocation(await Office.findById('company').lean(),location);
+ return verifyLocation(await officeLocation(),location);
 }
-module.exports={validConfig,requiresLocation,distanceMeters,verifyLocation,attendanceLocationError};
+module.exports={officeLocation,validConfig,requiresLocation,distanceMeters,verifyLocation,attendanceLocationError};

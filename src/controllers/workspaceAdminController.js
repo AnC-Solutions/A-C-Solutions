@@ -1,3 +1,4 @@
+const privateFiles=require('../utils/privateFiles');
 const {notify,stamp,leaveReview}=require('../services/notificationEvents');
 const {attendanceTimes,isHalfLeave,credit,approveHalfDay,validDate}=require('../utils/leaveAttendance');
 const fs=require('fs');
@@ -79,14 +80,12 @@ function rowToEmployee(row, headers) {
 }
 
 async function bulkCreateEmployees(req, res, next) {
-  let tempPath = '';
   try {
     const file = req.files?.file;
     if (!file) return res.status(400).json({ success:false, message:'Please choose an Excel .xlsx file.' });
-    tempPath = file.path;
     const ext = file.extension;
     if (ext !== '.xlsx') return res.status(400).json({ success:false, message:'Only .xlsx Excel files are supported. Download the template and save it as .xlsx.' });
-    const parsedXlsx = parseXlsxWithImages(file.path);
+    const parsedXlsx = parseXlsxWithImages(file.buffer);
     const rows = parsedXlsx.rows;
     const embeddedImages = parsedXlsx.images || [];
     if (!rows.length) return res.status(400).json({ success:false, message:'The Excel sheet is empty.' });
@@ -152,7 +151,7 @@ async function bulkCreateEmployees(req, res, next) {
     const withPhotos = created.filter(u => u.profileImageUrl).length;
     return res.status(201).json({success:true,message:`Bulk import complete: ${created.length} employee(s) created, ${skipped.length} row(s) skipped.${withPhotos ? ` ${withPhotos} profile picture(s) imported.` : ''}`,created,skipped});
   } catch (err) { next(err); }
-  finally { if (tempPath) { try { await fs.promises.unlink(tempPath); } catch (_) {} } }
+
 }
 
 const clean=u=>{
@@ -238,7 +237,7 @@ async function updateEmployee(req,res,next){try{
   res.json({success:true,user:clean(u)})
 }catch(e){next(e)}}
 async function updateClient(req,res,next){try{const allowed=['companyName','contactPerson','email','phone','address','service','notes','status','assignedEmployees'];const patch={};allowed.forEach(k=>{if(req.body[k]!==undefined)patch[k]=req.body[k]});const c=await Client.findByIdAndUpdate(req.params.id,patch,{new:true,runValidators:true});if(!c)return res.status(404).json({success:false,message:'Client not found.'});if(req.body.assignedEmployees){await User.updateMany({role:'employee'},{$pull:{assignedClients:c._id}});await User.updateMany({_id:{$in:req.body.assignedEmployees},role:'employee'},{$addToSet:{assignedClients:c._id}})}const account=await User.findOne({role:'client',clientId:c._id});if(account){const accountPatch={};if(req.body.contactPerson!==undefined)accountPatch.name=req.body.contactPerson;if(req.body.email)accountPatch.email=String(req.body.email).trim().toLowerCase();if(req.body.phone!==undefined)accountPatch.phone=req.body.phone;if(req.body.companyName!==undefined)accountPatch.clientCompany=req.body.companyName;if(req.body.username){const username=String(req.body.username).trim().toLowerCase();const taken=await User.findOne({username,_id:{$ne:account._id}});if(taken)return res.status(409).json({success:false,message:'Client portal username already exists.'});accountPatch.username=username}if(req.body.password){if(String(req.body.password).length<8)return res.status(400).json({success:false,message:'New client portal password must be at least 8 characters.'});accountPatch.passwordHash=await User.hashPassword(String(req.body.password))}if(Object.keys(accountPatch).length)await User.findByIdAndUpdate(account._id,accountPatch)}res.json({success:true,client:c})}catch(e){next(e)}}
-async function deleteEmployee(req,res,next){try{const employee=await User.findOne({_id:req.params.id,role:'employee'});if(!employee)return res.status(404).json({success:false,message:'Employee not found.'});if(employee.profileImagePublicId){try{await deleteProfileImage(employee.profileImagePublicId);}catch(_){}}const leaveRequests=await LeaveRequest.find({employee:employee._id}).select('proofPath');for(const leave of leaveRequests){if(leave.proofPath){try{await fs.promises.unlink(path.resolve(leave.proofPath));}catch(err){if(err.code!=='ENOENT') console.warn('Could not remove leave proof:',err.message);}}}await Promise.all([Attendance.deleteMany({employee:employee._id}),Performance.deleteMany({employee:employee._id}),LeaveRequest.deleteMany({employee:employee._id}),Message.deleteMany({$or:[{sender:employee._id},{recipient:employee._id}]}),Client.updateMany({assignedEmployees:employee._id},{$pull:{assignedEmployees:employee._id}}),User.deleteOne({_id:employee._id})]);res.json({success:true,message:'Employee and related records deleted successfully.'})}catch(e){next(e)}}
+async function deleteEmployee(req,res,next){try{const employee=await User.findOne({_id:req.params.id,role:'employee'});if(!employee)return res.status(404).json({success:false,message:'Employee not found.'});if(employee.profileImagePublicId){try{await deleteProfileImage(employee.profileImagePublicId);}catch(_){}}const leaveRequests=await LeaveRequest.find({employee:employee._id}).select('proofPath');for(const leave of leaveRequests){if(leave.proofPath){try{await privateFiles.remove(leave.proofPath);}catch(err){if(err.code!=='ENOENT') console.warn('Could not remove leave proof:',err.message);}}}await Promise.all([Attendance.deleteMany({employee:employee._id}),Performance.deleteMany({employee:employee._id}),LeaveRequest.deleteMany({employee:employee._id}),Message.deleteMany({$or:[{sender:employee._id},{recipient:employee._id}]}),Client.updateMany({assignedEmployees:employee._id},{$pull:{assignedEmployees:employee._id}}),User.deleteOne({_id:employee._id})]);res.json({success:true,message:'Employee and related records deleted successfully.'})}catch(e){next(e)}}
 async function deleteClient(req,res,next){try{const client=await Client.findById(req.params.id);if(!client)return res.status(404).json({success:false,message:'Client not found.'});await Promise.all([User.updateMany({role:'employee',assignedClients:client._id},{$pull:{assignedClients:client._id}}),User.deleteMany({role:'client',clientId:client._id}),Client.deleteOne({_id:client._id})]);res.json({success:true,message:'Client and linked portal account deleted successfully.'})}catch(e){next(e)}}
 async function getAttendance(req,res,next){try{
   const q={};if(req.query.employeeId)q.employee=req.query.employeeId;if(req.query.date)q.date=req.query.date;
@@ -404,13 +403,12 @@ async function updateEmployeePhoto(req, res, next) {
     const employee = await User.findOne({_id:req.params.id,role:'employee'});
     if (!employee) return res.status(404).json({success:false,message:'Employee not found.'});
     const oldPublicId = employee.profileImagePublicId;
-    const uploaded = await uploadProfileImage(await fs.promises.readFile(file.path), file.extension || path.extname(file.originalname || '.jpg'), `ac-solutions-profiles/${employee._id}-${Date.now()}`);
+    const uploaded = await uploadProfileImage(file.buffer, file.extension || path.extname(file.originalname || '.jpg'), `ac-solutions-profiles/${employee._id}-${Date.now()}`);
     if (!uploaded?.secure_url) return res.status(503).json({success:false,message:'Cloud profile-image storage is not configured.'});
     employee.profileImageUrl = uploaded.secure_url;
     employee.profileImagePublicId = uploaded.public_id || '';
     employee.profileImageFilename = '';
     await employee.save();
-    try { await fs.promises.unlink(file.path); } catch (_) {}
     if (oldPublicId) { try { await deleteProfileImage(oldPublicId); } catch (_) {} }
     res.json({success:true,message:'Profile picture updated successfully.',user:clean(employee)});
   } catch(e) { next(e); }
@@ -433,5 +431,5 @@ async function getEmployeeDetails(req,res,next){try{
 async function getEmployees(req,res,next){try{const rows=await User.find({role:'employee'}).sort({name:1}).lean();res.json({success:true,employees:rows.map(clean)})}catch(e){next(e)}}
 async function getClients(req,res,next){try{const rows=await Client.find().sort({companyName:1}).populate('assignedEmployees','name username employeeId').lean();res.json({success:true,clients:rows})}catch(e){next(e)}}
 async function getPrivateThreads(req,res,next){try{const employees=await User.find({role:'employee'}).select('name username employeeId');const messages=await Message.find({channel:'private'}).sort({createdAt:-1}).limit(500).populate('sender','name role username').populate('recipient','name role username');res.json({success:true,employees,messages})}catch(e){next(e)}}
-async function getProof(req,res,next){try{const l=await LeaveRequest.findById(req.params.id);if(!l||!l.proofPath)return res.status(404).json({success:false,message:'Proof not found.'});res.sendFile(path.resolve(l.proofPath),{headers:{'Content-Disposition':`inline; filename=\"${path.basename(l.proofOriginalName||'proof')}\"`}},err=>{if(err)next(err)})}catch(e){next(e)}}
+async function getProof(req,res,next){try{const l=await LeaveRequest.findById(req.params.id);if(!l||!l.proofPath)return res.status(404).json({success:false,message:'Proof not found.'});return await privateFiles.send(res,l.proofPath,l.proofOriginalName||'proof');}catch(e){next(e)}}
 module.exports={overview,createEmployee,bulkCreateEmployees,createClient,updateEmployee,deleteEmployee,updateClient,deleteClient,getAttendance,setAttendance,deleteAttendance,getAttendanceSettings,updateAttendanceSettings,getPerformance,setPerformance,getLeaves,reviewLeave,getProof,getEmployees,getClients,getPrivateThreads,getHolidays,createHoliday,updateHoliday,deleteHoliday,getEmployeeDetails,downloadEmployeeData,updateEmployeePhoto};

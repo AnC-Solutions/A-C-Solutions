@@ -1,7 +1,10 @@
 const InternshipApplication = require('../models/InternshipApplication');
 const { isValidEmail, isValidPhone, sanitizeString } = require('../utils/validators');
 
+const privateFiles = require('../utils/privateFiles');
+
 async function apply(req, res, next) {
+  let savedPath = '';
   try {
     const fullName = sanitizeString(req.body.fullName || req.body.name, 100);
     const email = String(req.body.email || '').trim().toLowerCase();
@@ -18,7 +21,7 @@ async function apply(req, res, next) {
     if (!resumeFile) {
       return res.status(400).json({
         success: false,
-        message: 'Please upload your resume (PDF, DOC or DOCX, up to 5 MB).'
+        message: 'Please upload your resume (PDF, DOC or DOCX, up to 4 MB).'
       });
     }
     const message = sanitizeString(req.body.message, 2000);
@@ -51,6 +54,7 @@ async function apply(req, res, next) {
       });
     }
 
+    savedPath = await privateFiles.save(resumeFile);
     const application = await InternshipApplication.create({
       fullName,
       email,
@@ -62,7 +66,7 @@ async function apply(req, res, next) {
       domain,
       skills,
       resumeUrl,
-      resumePath: resumeFile.path,
+      resumePath: savedPath,
       resumeOriginalName: resumeFile.originalname,
       message,
       status: 'Pending'
@@ -74,7 +78,7 @@ async function apply(req, res, next) {
       applicationId: application._id.toString()
     });
   } catch (err) {
-    if (resumeFile?.path) { try { await require('fs').promises.unlink(resumeFile.path); } catch (_) {} }
+    if (savedPath) { try { await privateFiles.remove(savedPath); } catch (_) {} }
     next(err);
   }
 }

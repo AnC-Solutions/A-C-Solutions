@@ -212,7 +212,8 @@ async function todayAttendance(req,res,next){
 async function locationStatusEndpoint(req,res,next){
  try{
   if(req.user.role!=='employee')return res.status(403).json({success:false,message:'Employee access required.'});
-  const configured=!!await require('../models/OfficeGeofence').exists({_id:'company'});
+  const geo=require('../security/geofence');
+  const configured=geo.validConfig(await geo.officeLocation());
   res.json({success:true,mode:'location',required:requiresLocation(req.user),configured});
  }catch(e){next(e);}
 }

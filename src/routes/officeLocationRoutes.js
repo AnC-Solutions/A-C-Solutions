@@ -1,7 +1,7 @@
 const router=require('express').Router();
 const Office=require('../models/OfficeGeofence');
 const {validConfig}=require('../security/geofence');
-router.get('/',async(req,res,next)=>{try{res.json({success:true,location:await Office.findById('company').lean()});}catch(e){next(e);}});
+router.get('/',async(req,res,next)=>{try{res.json({success:true,location:await require('../security/geofence').officeLocation()});}catch(e){next(e);}});
 router.put('/',async(req,res,next)=>{try{
  const {latitude,longitude,radius}=req.body||{};
  if(!validConfig({latitude,longitude,radius}))return res.status(400).json({success:false,message:'Enter valid coordinates and a radius of 25–2000 metres.'});

@@ -83,7 +83,7 @@ function parseSheet(xml, sharedStrings) {
 }
 
 function parseXlsx(filePath) {
-  const buffer = fs.readFileSync(filePath);
+  const buffer = Buffer.isBuffer(filePath) ? filePath : fs.readFileSync(filePath);
   const entries = unzipEntries(buffer);
   const workbookXml = entries.get('xl/workbook.xml');
   if (!workbookXml) throw new Error('Invalid XLSX file: workbook.xml is missing.');
@@ -108,7 +108,7 @@ function parseXlsx(filePath) {
 }
 
 function parseXlsxSheets(filePath) {
-  const buffer = fs.readFileSync(filePath);
+  const buffer = Buffer.isBuffer(filePath) ? filePath : fs.readFileSync(filePath);
   const entries = unzipEntries(buffer);
   const workbookXml = entries.get('xl/workbook.xml');
   if (!workbookXml) throw new Error('Invalid XLSX file: workbook.xml is missing.');
@@ -185,7 +185,7 @@ function pathJoinXlsx(base, target) {
   return out.join('/');
 }
 function parseXlsxWithImages(filePath) {
-  const buffer = fs.readFileSync(filePath);
+  const buffer = Buffer.isBuffer(filePath) ? filePath : fs.readFileSync(filePath);
   const entries = unzipEntries(buffer);
   const workbookXml = entries.get('xl/workbook.xml');
   if (!workbookXml) throw new Error('Invalid XLSX file: workbook.xml is missing.');
