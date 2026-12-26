@@ -85,11 +85,29 @@
   function renderMessages(sel,arr){const el=$(sel);if(!el)return;el.innerHTML=(arr||[]).slice().reverse().map(m=>`<div class="msg"><b>${esc(m.sender?.name||'Admin')}</b><br><p>${esc(m.body)}</p><small>${m.createdAt?new Date(m.createdAt).toLocaleString():''}</small></div>`).join('')||'<p class="muted">No messages yet.</p>';}
   async function locationPayload(){
     const status=await api('/api/workspace/employee/location-status');
-    if(!status.required)return {};
+    if(status.required===false)return {};
+    if(status.required!==true)throw Error('Location rule unavailable. Refresh and retry.');
     if(!status.configured)throw Error('Office location has not been configured. Contact Admin.');
     if(!navigator.geolocation||!window.isSecureContext)throw Error('Location requires a supported browser over HTTPS.');
     const position=await new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(resolve,e=>reject(Error(e.code===1?'Location permission denied. Enable location access and try again.':'Unable to obtain an accurate location. Turn on GPS and try again.')),{enableHighAccuracy:true,maximumAge:0,timeout:15000}));
     return {location:{latitude:position.coords.latitude,longitude:position.coords.longitude,accuracy:position.coords.accuracy,timestamp:position.timestamp}};
+  }
+  async function previewLocation(){
+    const button=$('#previewLocation'),out=$('#locationResult');
+    button.disabled=true;
+    out.textContent='Checking the office location rule…';
+    try{
+      const payload=await locationPayload();
+      const result=await api('/api/workspace/employee/location-preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+      const parts=[result.message];
+      if(result.required){
+        if(result.settings)parts.push(result.settings);
+        if(result.distance!=null)parts.push('Distance '+result.distance+' m','Accuracy ±'+result.accuracy+' m');
+        if(result.radius!=null)parts.push('Radius '+result.radius+' m');
+      }
+      out.textContent=parts.join(' · ')+' — No attendance recorded.';
+    }catch(e){out.textContent=e.message+' No attendance recorded.';}
+    finally{button.disabled=false;}
   }
   async function checkIn(){
     const b=$('#checkInBtn'); if(b)b.disabled=true;
@@ -115,6 +133,7 @@
   async function send(form,channel){const body=new FormData(form).get('body');try{await api('/api/workspace/messages',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({body,channel})});form.reset();note('Message sent.',true);await loadDashboard()}catch(e){note(e.message)}}
   function init(){
     $('#myProfileImage')?.addEventListener('click',()=>{const img=$('#myProfileImage');if(img&&!img.hidden)openEmployeeImageViewer(img.currentSrc||img.src,'My profile picture');});document.addEventListener('keydown',e=>{if(e.key==='Escape'){const m=$('#employeeImageViewer');if(m?.classList.contains('is-open'))m._close?.();}});
+    $('#previewLocation')?.addEventListener('click',previewLocation);
     $('#checkInBtn')?.addEventListener('click',checkIn);$('#checkOutBtn')?.addEventListener('click',checkOut);$('#addProfilePhotoBtn')?.addEventListener('click',()=>$('#profilePhotoInput')?.click());$('#profilePhotoInput')?.addEventListener('change',uploadProfilePhoto);
     const leaveForm=$('#leaveForm');
     const syncHalfLeave=()=>{if(!leaveForm)return;const half=leaveForm.elements.type.value==='half-day';for(const [id,name] of [['halfShiftLabel','shiftDate'],['halfFromLabel','fromTime'],['halfToLabel','toTime']]){const label=$('#'+id),field=leaveForm.elements[name];label.hidden=!half;label.style.display=half?'':'none';field.disabled=!half;field.required=half;}$('#halfLeaveHint').hidden=!half;$('#halfLeaveHint').style.display=half?'':'none';if(half&&!leaveForm.elements.shiftDate.value)leaveForm.elements.shiftDate.value=leaveForm.elements.fromDate.value;};

@@ -49,7 +49,7 @@ test('operation lease prevents concurrent acquisitions and releases own lease',a
  finally{[Lease.findOneAndUpdate,Lease.deleteOne]=old;}
 });
 test('geofence accepts fresh accurate readings only within configured circle',()=>{
- const g=require('../src/security/geofence'),now=Date.now(),c={latitude:17.98,longitude:79.6,radius:150},p={...c,accuracy:10,timestamp:now};
+ const g=require('../src/security/geofence'),now=Date.now(),c={latitude:17.98,longitude:79.6,radius:20},p={...c,accuracy:10,timestamp:now};
  assert.equal(g.verifyLocation(c,p,now),null);
  assert.ok(g.verifyLocation(c,{...p,latitude:18.02},now));
  assert.ok(g.verifyLocation(c,{...p,accuracy:120},now));
@@ -59,4 +59,18 @@ test('geofence accepts fresh accurate readings only within configured circle',()
  assert.equal(g.requiresLocation({employeeType:'wfh'}),false);
  assert.equal(g.requiresLocation({employeeType:'intern'}),true);
  assert.equal(g.requiresLocation({employeeType:'employee',attendanceScheduleEnabled:false}),true);
+});
+test('Maps pin is active by default and saved offices take precedence',async()=>{
+ const Office=require('../src/models/OfficeGeofence'),g=require('../src/security/geofence'),original=Office.findById;
+ let saved=null;
+ Office.findById=()=>({lean:async()=>saved});
+ try{
+ const office=await g.officeLocation();
+ assert.deepEqual(office,{latitude:18.008877,longitude:79.534257,radius:20});
+ const loc={...office,accuracy:8,timestamp:Date.now()};
+ assert.equal(await g.attendanceLocationError({employeeType:'intern'},loc),null);
+ saved={...office,latitude:18.012};
+ assert.ok(await g.attendanceLocationError({employeeType:'employee'},loc));
+ assert.equal(await g.attendanceLocationError({employeeType:'wfh'},null),null);
+ }finally{Office.findById=original;}
 });
