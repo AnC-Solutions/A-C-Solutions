@@ -1,7 +1,7 @@
 const privateFiles = require('../utils/privateFiles');
 const {notify,stamp,label}=require('../services/notificationEvents');
 const path = require('path');
-const {leaveInput,isHalfLeave,credit,previousHalfDayShift}=require('../utils/leaveAttendance');
+const {internAfterNoon,automaticAbsence,leaveInput,isHalfLeave,credit,previousHalfDayShift}=require('../utils/leaveAttendance');
 const fs = require('fs');
 const User = require('../models/User');
 const Attendance = require('../models/Attendance');
@@ -27,6 +27,11 @@ function sessionDurationSeconds(session, endAt=new Date()) {
   const a=new Date(session.checkIn).getTime();
   const b=new Date(session.checkOut || endAt).getTime();
   return b>a ? Math.floor((b-a)/1000) : 0;
+}
+function todayForEmployee(a,employee){
+  const result=normalizeAttendance(a);
+  result.canCheckInHalfDay=automaticAbsence(a)&&internAfterNoon(employee,new Date());
+  return result;
 }
 function normalizeAttendance(a) {
   const obj=a && typeof a.toObject==='function' ? a.toObject() : {...(a||{})};
@@ -83,7 +88,7 @@ async function enforceAbsentForToday(){
     const deadline=minutesOf(schedule.checkInTime)+schedule.graceMinutes;
     const current=map.get(String(employee._id));
     if(now>deadline && !current){
-      ops.push({updateOne:{filter:{employee:employee._id,date},update:{$setOnInsert:{employee:employee._id,date,status:'absent',note:`Automatically marked absent after ${schedule.checkInTime} IST + ${schedule.graceMinutes} minute grace period.`}},upsert:true}});
+      ops.push({updateOne:{filter:{employee:employee._id,date},update:{$setOnInsert:{employee:employee._id,date,status:'absent',autoAbsent:true,note:`Automatically marked absent after ${schedule.checkInTime} IST + ${schedule.graceMinutes} minute grace period.`}},upsert:true}});
     }
   }
   if(ops.length){
@@ -186,7 +191,7 @@ async function employeeDashboard(req,res,next){
     ]);
     const activeAttendance = attendance.find(a => hasOpenSession(a)) || await previousHalfDayAttendance(employee,todayDate) || todayAttendance || null;
     const todayHoliday = await applicableHoliday(todayDate, employee);
-    const todayNormalized = activeAttendance ? normalizeAttendance(activeAttendance) : (todayHoliday ? {date:todayDate,status:'holiday',sessions:[],totalWorkingSeconds:0,totalWorkingDuration:'0h 00m',workingDuration:'0h 00m'} : null);
+    const todayNormalized = activeAttendance ? todayForEmployee(activeAttendance,employee) : (todayHoliday ? {date:todayDate,status:'holiday',sessions:[],totalWorkingSeconds:0,totalWorkingDuration:'0h 00m',workingDuration:'0h 00m'} : null);
     const todayWorkingSeconds = todayNormalized?.totalWorkingSeconds || 0;
     const scheduledSeconds = employee.attendanceScheduleEnabled !== false ? scheduledDurationSeconds(employee.checkInTime || '09:00', employee.checkOutTime || '18:00') : 0;
     const attendanceWithDuration = attendance.map(a => { const n=normalizeAttendance(a); const overtimeSeconds=n.status==='half-day' ? 0 : Math.max(0,n.totalWorkingSeconds-scheduledSeconds); return {...n,overtimeSeconds,overtime:formatDuration(overtimeSeconds)}; });
@@ -204,7 +209,7 @@ async function todayAttendance(req,res,next){
     const attendanceToday=await Attendance.findOne({employee:req.user._id,date}).lean();
     const openAttendance=await Attendance.findOne({employee:req.user._id,'sessions':{$elemMatch:{checkOut:null}}}).sort({date:-1,createdAt:-1}).lean();
     const attendance=openAttendance || await previousHalfDayAttendance(req.user,date) || attendanceToday;
-    res.json({success:true,date,attendance:attendance?normalizeAttendance(attendance):null});
+    res.json({success:true,date,attendance:attendance?todayForEmployee(attendance,req.user):null});
   }catch(e){next(e)}
 }
 
@@ -234,7 +239,9 @@ async function checkIn(req,res,next){
     if(priorOpen) return res.status(409).json({success:false,message:`You already have an active check-in from ${priorOpen.date}. Check out that session before starting another.`,attendance:normalizeAttendance(priorOpen)});
     let attendance=await Attendance.findOne({employee:req.user._id,date});
     if(attendance?.status==='leave') return res.status(409).json({success:false,message:'You are marked on leave today. Contact Admin if this is incorrect.'});
-    if(attendance?.status==='absent') return res.status(409).json({success:false,message:'You are marked absent today. Contact Admin if this is incorrect.'});
+    const afternoon=internAfterNoon(req.user,nowStamp);
+    const recoverAbsence=afternoon&&automaticAbsence(attendance);
+    if(attendance?.status==='absent'&&!recoverAbsence) return res.status(409).json({success:false,message:'You are marked absent today. Contact Admin if this is incorrect.'});
     if(isHalfLeave(attendance)&&nowStamp>=new Date(attendance.halfDayLeave.from)&&nowStamp<new Date(attendance.halfDayLeave.to))return res.status(409).json({success:false,message:'Your approved Half Day leave is in progress. Check in after it ends.'});
     const sessions=attendance?.sessions?.length ? attendance.sessions : (attendance?.checkIn ? [{checkIn:attendance.checkIn,checkOut:attendance.checkOut}] : []);
     const completed=sessions.length;
@@ -250,22 +257,29 @@ async function checkIn(req,res,next){
       }else{
       const now=minutesOf(indiaTime()); const openMinute=minutesOf(schedule.checkInTime); const deadline=openMinute+schedule.graceMinutes;
       if(now<openMinute) return res.status(409).json({success:false,message:`Your check-in opens at ${schedule.checkInTime} IST.`});
-      if(now>deadline) return res.status(409).json({success:false,message:`Your first check-in closed at ${String(Math.floor(deadline/60)).padStart(2,'0')}:${String(deadline%60).padStart(2,'0')} IST. You have been marked absent.`});
+      if(now>deadline&&!afternoon) return res.status(409).json({success:false,message:`Your first check-in closed at ${String(Math.floor(deadline/60)).padStart(2,'0')}:${String(deadline%60).padStart(2,'0')} IST. You have been marked absent.`});
       }
     }
-    const checkInTimestamp=new Date();
+    const checkInTimestamp=nowStamp;
     if(!attendance) attendance=new Attendance({employee:req.user._id,date,status:'present',sessions:[]});
-    if(!Array.isArray(attendance.sessions)) attendance.sessions=[];
+    if(!attendance.sessions?.length) attendance.sessions=sessions.slice();
+    if(recoverAbsence){attendance.autoAbsent=false;attendance.note='';}
     attendance.sessions.push({checkIn:checkInTimestamp,checkOut:null,durationSeconds:0});
     if(!attendance.checkIn) attendance.checkIn=checkInTimestamp;
-    attendance.checkOut=null; attendance.status=isHalfLeave(attendance)?'half-day':'present';
+    attendance.checkOut=null;
+    const first=attendance.sessions[0].checkIn;
+    attendance.internNoon=internAfterNoon(req.user,first)&&!isHalfLeave(attendance);
+    const half=isHalfLeave(attendance)||attendance.internNoon;
+    attendance.status=half?'half-day':'present';
+    attendance.attendanceFraction=half?0.5:1;
+    if(attendance.internNoon)attendance.creditedWorkingSeconds=0;
     if(isHalfLeave(attendance)) attendance.creditedWorkingSeconds=attendance.sessions.reduce((n,s)=>n+(s.checkOut?sessionDurationSeconds(s):0),0);
     await attendance.save();
     await notify('check-in',req.user._id,`checkin:${attendance._id}:${stamp(checkInTimestamp)}`,'Check-in recorded',`${req.user.name}: checked in for shift ${attendance.date}.`);
     const normalized=normalizeAttendance(attendance);
     const employeeEmail=req.user.email, employeeName=req.user.name||'Employee';
     let emailSent=false;
-    const message='Check-in recorded successfully. You will receive your attendance email when you check out.';
+    const message=attendance.internNoon?'Check-in recorded as Half Day. Your first check-in was after 12:00 PM IST.':'Check-in recorded successfully. You will receive your attendance email when you check out.';
     res.json({success:true,message,attendance:normalized});
   }catch(e){next(e)}
 }
@@ -289,6 +303,10 @@ async function checkOut(req,res,next){
     const checkoutTimestamp=new Date();
     const session=attendance.sessions[openIndex]; session.checkOut=checkoutTimestamp; session.durationSeconds=sessionDurationSeconds(session);
     attendance.checkOut=checkoutTimestamp;
+    if(attendance.internNoon){
+      const worked=attendance.sessions.reduce((n,s)=>n+(s.checkOut?sessionDurationSeconds(s):0),0);
+      attendance.creditedWorkingSeconds=credit(attendance.status,worked,isHalfLeave(attendance));
+    }
     if(isHalfLeave(attendance)) attendance.creditedWorkingSeconds=attendance.sessions.reduce((n,s)=>n+(s.checkOut?sessionDurationSeconds(s):0),0);
     await attendance.save();
     await notify('check-out',req.user._id,`checkout:${attendance._id}:${stamp(checkoutTimestamp)}`,'Check-out recorded',`${req.user.name}: checked out for shift ${attendance.date}.`);

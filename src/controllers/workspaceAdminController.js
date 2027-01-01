@@ -1,6 +1,6 @@
 const privateFiles=require('../utils/privateFiles');
 const {notify,stamp,leaveReview}=require('../services/notificationEvents');
-const {attendanceTimes,isHalfLeave,credit,approveHalfDay,validDate}=require('../utils/leaveAttendance');
+const {internAfterNoon,attendanceTimes,isHalfLeave,credit,approveHalfDay,validDate}=require('../utils/leaveAttendance');
 const fs=require('fs');
 const path=require('path');
 const User=require('../models/User'); const Client=require('../models/Client'); const Attendance=require('../models/Attendance'); const Performance=require('../models/Performance'); const LeaveRequest=require('../models/LeaveRequest'); const Message=require('../models/Message'); const AttendanceSettings=require('../models/AttendanceSettings'); const LoginLog=require('../models/LoginLog'); const Holiday=require('../models/Holiday');
@@ -247,7 +247,8 @@ async function getAttendance(req,res,next){try{
   res.json({success:true,attendance,attendanceStats:stats,attendanceSettings:settings||{key:'company',enabled:false,checkInTime:'09:00',graceMinutes:10,checkOutTime:'18:00'}})
 }catch(e){next(e)}}
 async function setAttendance(req,res,next){try{
-  const {employeeId,date,status='present',note,editId,version}=req.body;
+  const {employeeId,date,note,editId,version}=req.body;
+  let status=req.body.status===undefined?'present':req.body.status;
   if(!employeeId||!validDate(date))return res.status(400).json({success:false,message:'Employee and valid shift date are required.'});
   if(!['present','absent','late','leave','holiday','half-day'].includes(status))return res.status(400).json({success:false,message:'Invalid attendance status.'});
   const employee=await User.findOne({_id:employeeId,role:'employee',isActive:true});
@@ -259,6 +260,13 @@ async function setAttendance(req,res,next){try{
   if(req.body.shifts!==undefined&&existing&&(!editId||!version))
     return res.status(409).json({success:false,message:'Open the current attendance record to edit shifts.'});
   let patch;try{patch=attendanceTimes({...req.body,status},existing,new Date(),limit);}catch(e){return res.status(e.status||400).json({success:false,message:e.message});}
+  patch.autoAbsent=false;
+  patch.internNoon=internAfterNoon(employee,patch.checkIn)&&!isHalfLeave(existing);
+  if(patch.internNoon || (employee.employeeType==='intern'&&existing?.internNoon&&status==='half-day'&&!isHalfLeave(existing)&&!existing.autoCheckoutReason)){
+    status=patch.internNoon?'half-day':'present';
+    patch.attendanceFraction=patch.internNoon?0.5:1;
+    patch.creditedWorkingSeconds=credit(status,patch.sessions.reduce((sum,s)=>sum+s.durationSeconds,0),false);
+  }
   const filter=existing?{_id:existing._id,updatedAt:existing.updatedAt}:{employee:employeeId,date,_id:new Attendance()._id};
   let a;try{a=await Attendance.findOneAndUpdate(filter,{$set:{...patch,employee:employeeId,date,status,note:String(note||'').trim()}},{new:true,upsert:!existing,setDefaultsOnInsert:true,runValidators:true}).populate('employee','name username employeeId employeeType department designation checkInTime checkOutTime requiredDailyHours allowMultipleCheckIns maxCheckInsPerDay');}catch(e){if(e.code===11000)return res.status(409).json({success:false,message:'Attendance changed. Reload and try again.'});throw e;}
   if(!a)return res.status(409).json({success:false,message:'Attendance changed. Reload and try again.'});
