@@ -35,23 +35,33 @@ function previousHalfDayShift(a,schedule,now){
 
 function credit(status,seconds,halfLeave){return status==='half-day'&&!halfLeave?Math.floor(seconds/2):seconds;}
 function sessionsOf(a){return a?.sessions?.length?a.sessions.map(s=>s.toObject?s.toObject():{...s}):a?.checkIn?[{checkIn:a.checkIn,checkOut:a.checkOut||null}]:[];}
-function attendanceTimes({date,checkIn,checkOut,status,sessionIndex},existing,now=new Date()){
+function attendanceTimes({date,checkIn,checkOut,status,sessionIndex,shifts},existing,now=new Date(),limit=1){
   if(!validDate(date)||date>istDate(now))throw fail(400,'Select a valid attendance shift date, today or earlier.');
   const parse=(v,label)=>{if(v==null||v==='')return null;if(typeof v!=='string'||!/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/.test(v)||!validDate(v.slice(0,10))||!Number.isFinite(Date.parse(v)))throw fail(400,`Invalid ${label}. Select date and time.`);const d=new Date(v);if(d>now)throw fail(400,`${label} cannot be in the future.`);return d;};
   const ci=parse(checkIn,'Check-in'),co=parse(checkOut,'Check-out');
   const half=isHalfLeave(existing);
   if(half&&status!=='half-day')throw fail(409,'This shift has approved Half Day leave. Its attendance must remain Half Day.');
   let sessions=sessionsOf(existing);
+  function corrected(row,start,end){
+    if(!start||![date,nextDate(date)].includes(istDate(start)))throw fail(400,'Check-in is required and must fall on the shift date or following day.');
+    if(end&&(end<=start||end-start>86400000))throw fail(400,'Check-out must be after check-in and within 24 hours.');
+    return {...row,checkIn:start,checkOut:end,durationSeconds:end?Math.floor((end-start)/1000):0};
+  }
   if(!['present','late','half-day'].includes(status)){
-    if(ci||co)throw fail(400,'Non-working statuses cannot include work times.');
+    if(ci||co||shifts!==undefined)throw fail(400,'Non-working statuses cannot include work times.');
     if(sessions.length)throw fail(409,'This record contains work sessions. Delete the attendance record explicitly if necessary.');
-    sessions=[];
+  }else if(shifts!==undefined){
+    if(!Array.isArray(shifts)||shifts.length<sessions.length||shifts.length>Math.max(sessions.length,limit))
+      throw fail(400,'Keep all recorded shifts and stay within the employee’s daily check-in limit.');
+    sessions=shifts.map((shift,i)=>{
+      const start=parse(shift?.checkIn,`Shift ${i+1} check-in`);
+      const end=parse(shift?.checkOut,`Shift ${i+1} check-out`);
+      return corrected(sessions[i],start,end);
+    });
   }else if(ci||co){
-    if(!ci||!([date,nextDate(date)].includes(istDate(ci))))throw fail(400,'Check-in is required and must fall on the shift date or following day.');
-    if(co&&(co<=ci||co-ci>86400000))throw fail(400,'Check-out must be after check-in and within 24 hours.');
     const index=sessionIndex===undefined?0:Number(sessionIndex);
     if(!Number.isInteger(index)||index<0||index>=Math.max(1,sessions.length))throw fail(400,'Invalid work session selection.');
-    sessions[index]={...sessions[index],checkIn:ci,checkOut:co,durationSeconds:co?Math.floor((co-ci)/1000):0};
+    sessions[index]=corrected(sessions[index],ci,co);
   }
   sessions.sort((a,b)=>new Date(a.checkIn)-new Date(b.checkIn));
   for(let i=1;i<sessions.length;i++)if(!sessions[i-1].checkOut||new Date(sessions[i-1].checkOut)>new Date(sessions[i].checkIn))throw fail(400,'Work sessions cannot overlap. Close earlier sessions before later ones.');
