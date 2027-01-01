@@ -256,10 +256,10 @@ async function setAttendance(req,res,next){try{
   if(editId&&(!existing||String(existing._id)!==String(editId)||version&&new Date(existing.updatedAt).toISOString()!==version))return res.status(409).json({success:false,message:'Attendance changed. Reload and edit again.'});
   const limit=employee.allowMultipleCheckIns||employee.allowMultipleLogins
     ? Number(employee.maxCheckInsPerDay||employee.maxLoginsPerDay||1) : 1;
-  if(req.body.shifts!==undefined&&(!editId||!version))
+  if(req.body.shifts!==undefined&&existing&&(!editId||!version))
     return res.status(409).json({success:false,message:'Open the current attendance record to edit shifts.'});
   let patch;try{patch=attendanceTimes({...req.body,status},existing,new Date(),limit);}catch(e){return res.status(e.status||400).json({success:false,message:e.message});}
-  const filter=existing?{_id:existing._id,updatedAt:existing.updatedAt}:{employee:employeeId,date};
+  const filter=existing?{_id:existing._id,updatedAt:existing.updatedAt}:{employee:employeeId,date,_id:new Attendance()._id};
   let a;try{a=await Attendance.findOneAndUpdate(filter,{$set:{...patch,employee:employeeId,date,status,note:String(note||'').trim()}},{new:true,upsert:!existing,setDefaultsOnInsert:true,runValidators:true}).populate('employee','name username employeeId employeeType department designation checkInTime checkOutTime requiredDailyHours allowMultipleCheckIns maxCheckInsPerDay');}catch(e){if(e.code===11000)return res.status(409).json({success:false,message:'Attendance changed. Reload and try again.'});throw e;}
   if(!a)return res.status(409).json({success:false,message:'Attendance changed. Reload and try again.'});
   await notify('attendance.correct',employee._id,`attendance:${a._id}:${stamp(a.updatedAt)}`,'Attendance updated',`${employee.name}: attendance for shift ${date} was updated.`);
