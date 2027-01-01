@@ -17,6 +17,8 @@ const attendanceSchema = new mongoose.Schema({
   checkIn: { type: Date, default: null },
   checkOut: { type: Date, default: null },
   note: { type: String, default: '' },
+  autoAbsent: Boolean,
+  internNoon: Boolean,
   emailSummarySentAt: { type: Date, default: null },
   // Credited attendance duration can differ from the actual session duration.
   // Used by the flexible-session safety auto-checkout rule.
