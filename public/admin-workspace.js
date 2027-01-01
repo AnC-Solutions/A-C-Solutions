@@ -387,7 +387,19 @@
       input.value===input.defaultValue ? input.dataset.original||null : indiaDateTime(input.value));
     return {checkIn,checkOut};
   }
+  function showInternRule(){
+    const hint=$('#internRule');
+    hint.hidden=selectedEmployee()?.employeeType!=='intern'||!['present','late','half-day'].includes($('#attFormStatus').value);
+    if(hint.hidden)return;
+    const starts=$$('#shiftRows .shift-row').map(row=>readShift(row).checkIn);
+    if(!starts.length)starts.push(indiaDateTime($('#attFormCheckIn').value));
+    const first=starts.filter(Boolean).map(istLocal).sort()[0];
+    hint.textContent=first&&first.slice(11)>'12:00:00'
+      ? 'Half Day will be saved automatically for this afternoon check-in.'
+      : 'Interns receive Half Day when their first check-in is after 12:00 PM IST.';
+  }
   function updateShiftTotals(){
+    showInternRule();
     const rows=$$('#shiftRows .shift-row');
     let total=0;
     rows.forEach((row,i)=>{
@@ -441,6 +453,7 @@
     syncShiftStatus();
   }
   function syncShiftStatus(){
+    showInternRule();
     const working=['present','late','half-day'].includes($('#attFormStatus').value);
     const rows=$$('#shiftRows .shift-row');
     $('#shiftEditor').hidden=!working||!rows.length;
@@ -958,6 +971,7 @@
     $('#attFormEmployee').addEventListener('change',()=>{prepareShifts();findShifts();});
     $('#attFormDate').addEventListener('change',findShifts);
     $('#attFormStatus').addEventListener('change',syncShiftStatus);
+    $('#attFormCheckIn').addEventListener('input',showInternRule);
     $('#shiftRows').addEventListener('input',updateShiftTotals);
     $('#addShift').addEventListener('click',()=>{
       appendShift({},true);
