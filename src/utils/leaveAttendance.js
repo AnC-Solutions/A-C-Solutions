@@ -33,6 +33,16 @@ function previousHalfDayShift(a,schedule,now){
   return istDate(now)===nextDate(a.date)&&now<end&&from<=start&&to>start;
 }
 
+function internAfterNoon(employee,first){
+  if(employee?.employeeType!=='intern'||!first)return false;
+  const time=new Date(first);
+  return Number.isFinite(time.getTime()) && time.getTime()>Date.parse(istDate(time)+'T12:00:00+05:30');
+}
+function automaticAbsence(a){
+  if(a?.status!=='absent'||a.checkIn||a.sessions?.length)return false;
+  // Older records predate the explicit automatic-absence flag.
+  return a.autoAbsent ?? /^Automatically marked absent after \d{2}:\d{2} IST \+ \d+ minute grace period\.$/.test(a.note||'');
+}
 function credit(status,seconds,halfLeave){return status==='half-day'&&!halfLeave?Math.floor(seconds/2):seconds;}
 function sessionsOf(a){return a?.sessions?.length?a.sessions.map(s=>s.toObject?s.toObject():{...s}):a?.checkIn?[{checkIn:a.checkIn,checkOut:a.checkOut||null}]:[];}
 function attendanceTimes({date,checkIn,checkOut,status,sessionIndex,shifts},existing,now=new Date(),limit=1){
@@ -82,4 +92,4 @@ async function approveHalfDay({Leave,Attendance,leave,reviewer,adminNote,session
   else await Attendance.create([{employee:leave.employee,date,...patch}],opts);
   return l;
 }
-module.exports={fail,validDate,istDate,nextDate,leaveInput,halfDayMarker,isHalfLeave,previousHalfDayShift,credit,attendanceTimes,approveHalfDay};
+module.exports={internAfterNoon,automaticAbsence,fail,validDate,istDate,nextDate,leaveInput,halfDayMarker,isHalfLeave,previousHalfDayShift,credit,attendanceTimes,approveHalfDay};
