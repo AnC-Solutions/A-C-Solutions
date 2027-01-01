@@ -254,7 +254,11 @@ async function setAttendance(req,res,next){try{
   if(!employee)return res.status(404).json({success:false,message:'Active employee not found.'});
   const existing=await Attendance.findOne({employee:employeeId,date});
   if(editId&&(!existing||String(existing._id)!==String(editId)||version&&new Date(existing.updatedAt).toISOString()!==version))return res.status(409).json({success:false,message:'Attendance changed. Reload and edit again.'});
-  let patch;try{patch=attendanceTimes({...req.body,status},existing);}catch(e){return res.status(e.status||400).json({success:false,message:e.message});}
+  const limit=employee.allowMultipleCheckIns||employee.allowMultipleLogins
+    ? Number(employee.maxCheckInsPerDay||employee.maxLoginsPerDay||1) : 1;
+  if(req.body.shifts!==undefined&&(!editId||!version))
+    return res.status(409).json({success:false,message:'Open the current attendance record to edit shifts.'});
+  let patch;try{patch=attendanceTimes({...req.body,status},existing,new Date(),limit);}catch(e){return res.status(e.status||400).json({success:false,message:e.message});}
   const filter=existing?{_id:existing._id,updatedAt:existing.updatedAt}:{employee:employeeId,date};
   let a;try{a=await Attendance.findOneAndUpdate(filter,{$set:{...patch,employee:employeeId,date,status,note:String(note||'').trim()}},{new:true,upsert:!existing,setDefaultsOnInsert:true,runValidators:true}).populate('employee','name username employeeId employeeType department designation checkInTime checkOutTime requiredDailyHours allowMultipleCheckIns maxCheckInsPerDay');}catch(e){if(e.code===11000)return res.status(409).json({success:false,message:'Attendance changed. Reload and try again.'});throw e;}
   if(!a)return res.status(409).json({success:false,message:'Attendance changed. Reload and try again.'});
