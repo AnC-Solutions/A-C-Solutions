@@ -240,6 +240,7 @@
     if (attendanceForm) {
       attendanceForm.innerHTML = options || '<option value="">Create an employee first</option>';
       if (previous.attendanceForm?.value) attendanceForm.value = previous.attendanceForm.value;
+      if (!editingAttendance && attendanceForm.dataset.current !== attendanceForm.value) prepareShifts();
     }
   }
 
@@ -398,7 +399,7 @@
       if(seconds>0)total+=seconds;
     });
     $('#shiftTotal').textContent='Completed shifts · '+durationText(total);
-    const e=editingAttendance?.employee;
+    const e=selectedEmployee();
     $('#addShift').hidden=!e?.allowMultipleCheckIns||rows.length>=Number(e.maxCheckInsPerDay||1);
   }
   function appendShift(session={},added=false){
@@ -414,7 +415,7 @@
       input.defaultValue=istLocal(original);
       input.defaultValue=input.value;
     });
-    row.querySelector('button')?.addEventListener('click',()=>{row.remove();updateShiftTotals();});
+    row.querySelector('button')?.addEventListener('click',()=>{row.remove();updateShiftTotals();syncShiftStatus();});
     $('#shiftRows').append(row);
   }
   function showShifts(sessions){
@@ -428,22 +429,67 @@
     sessions.forEach(session=>appendShift(session));
     updateShiftTotals();
   }
+  let lookup=0;
+  function selectedEmployee(){
+    return editingAttendance?.employee || employees.find(e=>String(e.id)===$('#attFormEmployee').value);
+  }
+  function prepareShifts(){
+    const employee=selectedEmployee();
+    $('#attFormEmployee').dataset.current=$('#attFormEmployee').value;
+    showShifts(employee?.allowMultipleCheckIns ? [{}] : []);
+    $('#shiftHint').textContent='Select an employee and date to load recorded shifts.';
+    syncShiftStatus();
+  }
+  function syncShiftStatus(){
+    const working=['present','late','half-day'].includes($('#attFormStatus').value);
+    const rows=$$('#shiftRows .shift-row');
+    $('#shiftEditor').hidden=!working||!rows.length;
+    rows.forEach(row=>{
+      row.querySelectorAll('input').forEach(input=>input.disabled=!working);
+      row.querySelector('input').required=working && (rows.length>1||!!row.querySelector('input').dataset.original);
+    });
+  }
+  async function findShifts(){
+    const token=++lookup;
+    const employeeId=$('#attFormEmployee').value,date=$('#attFormDate').value;
+    const submit=$('#attendanceForm button[type=submit]');
+    submit.disabled=false;
+    if(!employeeId||!date||editingAttendance)return;
+    submit.disabled=true;
+    $('#shiftHint').textContent='Loading shifts…';
+    try {
+      const result=await api('/api/workspace-admin/attendance?'+new URLSearchParams({employeeId,date}));
+      if(token!==lookup)return;
+      const record=result.attendance?.find(a=>a.date===date&&String(a.employee?._id||a.employee?.id)===employeeId);
+      if(record)editAttendance(record._id,record);
+      else $('#shiftHint').textContent='New attendance record';
+    } catch(error){
+      if(token===lookup)$('#shiftHint').textContent=error.message+' Check Attendance Records before saving.';
+    } finally {
+      if(token===lookup)submit.disabled=false;
+    }
+  }
   function resetAttendanceEditor(){
+    ++lookup;
     const form=$('#attendanceForm');form.reset();form.dataset.editId='';editingAttendance=null;
     $('#attFormEmployee').disabled=false;$('#attFormDate').readOnly=false;
-    showShifts([]);
+    prepareShifts();
     $('#attCancelEdit').hidden=true;$('#attCancelEdit').style.display='none';
     form.querySelector('button[type="submit"]').textContent='Save Attendance';
   }
-  function editAttendance(id){
-    const a=attendanceRecords.find(x=>String(x._id)===String(id)); if(!a)return;
+  function editAttendance(id,record){
+    const a=record||attendanceRecords.find(x=>String(x._id)===String(id)); if(!a)return;
     const form=$('#attendanceForm'); if(!form)return;
+    ++lookup;
+    form.querySelector('button[type=submit]').disabled=false;
     editingAttendance=a;form.dataset.editId=String(id);
     $('#attFormEmployee').value=String(a.employee?._id||a.employee?.id||'');$('#attFormEmployee').disabled=true;
     $('#attFormDate').value=a.date||'';$('#attFormDate').readOnly=true;
     $('#attFormStatus').value=a.status||'present';
     const sessions=a.sessions?.length?a.sessions:(a.checkIn?[a]:[]);
-    showShifts(sessions);
+    showShifts(sessions.length?sessions:(a.employee?.allowMultipleCheckIns?[{}]:[]));
+    syncShiftStatus();
+    $('#shiftHint').textContent='Editing recorded shifts. Use Cancel edit to change employee or date.';
     $('#attCancelEdit').hidden=false;$('#attCancelEdit').style.display='';
     form.elements.note.value=a.note||'';
     const submit=form.querySelector('button[type="submit"]'); if(submit)submit.textContent='Update Attendance';
@@ -472,7 +518,8 @@
     payload.checkIn=work?indiaDateTime(checkIn):null;payload.checkOut=work?indiaDateTime(checkOut):null;
     if(editingAttendance){payload.editId=editingAttendance._id;payload.version=editingAttendance.updatedAt;}
     if(work&&!$('#shiftEditor').hidden){
-      payload.shifts=$$('#shiftRows .shift-row').map(readShift);
+      const entries=$$('#shiftRows .shift-row').map(readShift);
+      payload.shifts=entries.length===1&&!entries[0].checkIn&&!entries[0].checkOut?[]:entries;
     }
     try {
       await api('/api/workspace-admin/attendance', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload) });
@@ -908,9 +955,13 @@
     
     
     $('#attendanceForm')?.addEventListener('submit', saveAttendance);
+    $('#attFormEmployee').addEventListener('change',()=>{prepareShifts();findShifts();});
+    $('#attFormDate').addEventListener('change',findShifts);
+    $('#attFormStatus').addEventListener('change',syncShiftStatus);
     $('#shiftRows').addEventListener('input',updateShiftTotals);
     $('#addShift').addEventListener('click',()=>{
       appendShift({},true);
+      syncShiftStatus();
       updateShiftTotals();
       $('#shiftRows .shift-row:last-child input').focus();
     });
