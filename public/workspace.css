@@ -38,3 +38,13 @@ body.employee-image-viewer-open{overflow:hidden}
 .portal-anchor{scroll-margin-top:150px}
 #employee-profile,#employee-attendance,#employee-performance,#employee-leave,#employee-chat{scroll-margin-top:150px}
 @media(max-width:800px){.portal-nav,.admin-nav{position:static}.portal-nav-group,.admin-nav-group{border-right:0;border-bottom:1px solid var(--line);padding-bottom:8px;width:100%}.portal-nav-group:last-child,.admin-nav-group:last-child{border-bottom:0}.pane-heading{display:block}}
+
+#attendanceForm, #attendanceForm label, #attendanceForm input, #shiftEditor {min-width:0}
+#attendanceForm label[hidden], #shiftEditor[hidden], #addShift[hidden] {display:none}
+.shift-row {margin-bottom:12px;padding:14px;background:#f5f9ff;border:1px solid #d6e5fa;border-radius:12px}
+.shift-heading {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:14px;color:#134790}
+.shift-fields {margin-top:10px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));gap:10px}
+.shift-fields input {width:100%;background:white}
+#attendance .layout > .card {min-width:0}
+#attendance .layout > .card:last-child {overflow-x:auto}
+#attendanceForm {grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))}

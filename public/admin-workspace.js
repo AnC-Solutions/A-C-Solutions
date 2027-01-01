@@ -373,24 +373,65 @@
       $('#attRows').innerHTML = attendanceRecords.map((a) => {
         const stat=stats[String(a.employee?._id||a.employee?.id||'')];
         const pct=stat ? `${Number(stat.percentage).toFixed(1)}%` : '—';
-        return `<tr><td>${esc(a.employee?.name || '')}</td><td>${esc(a.date)}</td><td><span class="badge">${esc(a.status)}</span></td><td>${(a.sessions||[]).map((x,i)=>`<div><strong>Session ${i+1}</strong>: ${new Date(x.checkIn).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} – ${x.checkOut?new Date(x.checkOut).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}):'Active'} <small>(${esc(durationText(x.durationSeconds))})</small></div>`).join('') || '—'}</td><td><strong>${esc(a.totalWorkingDuration || '0h 00m')}</strong>${a.status==='half-day' ? `<br><small>Credited: ${esc(a.creditedWorkingDuration || '0h 00m')}</small>` : ''}${a.overtimeSeconds > 0 ? `<br><small>OT: ${esc(a.overtime || '0h 00m')}</small>` : ''}</td><td><strong>${pct}</strong></td><td><div class="actions"><button type="button" class="btn btn-light" data-action="edit-attendance" data-id="${esc(a._id)}">Edit</button><button type="button" class="btn btn-red" data-action="remove-attendance" data-id="${esc(a._id)}">Remove</button></div></td></tr>`;
+        return `<tr><td>${esc(a.employee?.name || '')}</td><td>${esc(a.date)}</td><td><span class="badge">${esc(a.status)}</span></td><td>${(a.sessions||[]).map((x,i)=>`<div><strong>Shift ${i+1}</strong>: ${new Date(x.checkIn).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} – ${x.checkOut?new Date(x.checkOut).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}):'Active'} <small>(${esc(durationText(x.durationSeconds))})</small></div>`).join('') || '—'}</td><td><strong>${esc(a.totalWorkingDuration || '0h 00m')}</strong>${a.status==='half-day' ? `<br><small>Credited: ${esc(a.creditedWorkingDuration || '0h 00m')}</small>` : ''}${a.overtimeSeconds > 0 ? `<br><small>OT: ${esc(a.overtime || '0h 00m')}</small>` : ''}</td><td><strong>${pct}</strong></td><td><div class="actions"><button type="button" class="btn btn-light" data-action="edit-attendance" data-id="${esc(a._id)}">Edit</button><button type="button" class="btn btn-red" data-action="remove-attendance" data-id="${esc(a._id)}">Remove</button></div></td></tr>`;
       }).join('') || '<tr><td colspan="8">No attendance records.</td></tr>';
     } catch (error) {
       $('#attRows').innerHTML = `<tr><td colspan="8">${esc(error.message)}</td></tr>`;
     }
   }
 
-  function fillAttendanceSession(){
-    const a=editingAttendance;if(!a)return;
-    const sessions=a.sessions?.length?a.sessions:(a.checkIn?[a]:[]);
-    const session=sessions[Number($('#attSessionSelect').value)||0];
-    $('#attFormCheckIn').value=istLocal(session?.checkIn);
-    $('#attFormCheckOut').value=istLocal(session?.checkOut);
+  const indiaDateTime = v => v ? `${v}${v.length===16?':00':''}+05:30` : null;
+  function readShift(row){
+    const [checkIn,checkOut]=Array.from(row.querySelectorAll('input'),input=>
+      input.value===input.defaultValue ? input.dataset.original||null : indiaDateTime(input.value));
+    return {checkIn,checkOut};
+  }
+  function updateShiftTotals(){
+    const rows=$$('#shiftRows .shift-row');
+    let total=0;
+    rows.forEach((row,i)=>{
+      row.querySelector('strong').textContent='Shift '+(i+1);
+      const {checkIn,checkOut}=readShift(row);
+      const seconds=Math.floor((Date.parse(checkOut)-Date.parse(checkIn))/1000);
+      row.querySelector('output').textContent=!checkIn?'Enter check-in':!checkOut?'Active':
+        seconds>0?durationText(seconds):'Check times';
+      if(seconds>0)total+=seconds;
+    });
+    $('#shiftTotal').textContent='Completed shifts · '+durationText(total);
+    const e=editingAttendance?.employee;
+    $('#addShift').hidden=!e?.allowMultipleCheckIns||rows.length>=Number(e.maxCheckInsPerDay||1);
+  }
+  function appendShift(session={},added=false){
+    const row=document.createElement('div');
+    row.className='shift-row';
+    row.innerHTML=`<div class="shift-heading"><strong></strong><output></output>
+      ${added?'<button type="button" class="btn btn-light">Discard new shift</button>':''}</div>
+      <div class="shift-fields"><label>Check-in (IST)<input type="datetime-local" step="1" required></label>
+      <label>Check-out (IST)<input type="datetime-local" step="1"></label></div>`;
+    row.querySelectorAll('input').forEach((input,i)=>{
+      const original=i?session.checkOut:session.checkIn;
+      input.dataset.original=original||'';
+      input.defaultValue=istLocal(original);
+      input.defaultValue=input.value;
+    });
+    row.querySelector('button')?.addEventListener('click',()=>{row.remove();updateShiftTotals();});
+    $('#shiftRows').append(row);
+  }
+  function showShifts(sessions){
+    $('#shiftRows').replaceChildren();
+    $('#shiftEditor').hidden=!sessions.length;
+    for(const input of $$('#attFormCheckIn, #attFormCheckOut')){
+      input.closest('label').hidden=!!sessions.length;
+      input.disabled=!!sessions.length;
+      input.value='';
+    }
+    sessions.forEach(session=>appendShift(session));
+    updateShiftTotals();
   }
   function resetAttendanceEditor(){
     const form=$('#attendanceForm');form.reset();form.dataset.editId='';editingAttendance=null;
     $('#attFormEmployee').disabled=false;$('#attFormDate').readOnly=false;
-    $('#attSessionLabel').hidden=true;$('#attSessionLabel').style.display='none';$('#attSessionSelect').innerHTML='';
+    showShifts([]);
     $('#attCancelEdit').hidden=true;$('#attCancelEdit').style.display='none';
     form.querySelector('button[type="submit"]').textContent='Save Attendance';
   }
@@ -402,9 +443,7 @@
     $('#attFormDate').value=a.date||'';$('#attFormDate').readOnly=true;
     $('#attFormStatus').value=a.status||'present';
     const sessions=a.sessions?.length?a.sessions:(a.checkIn?[a]:[]);
-    $('#attSessionSelect').innerHTML=(sessions.length?sessions:[{}]).map((x,i)=>`<option value="${i}">Session ${i+1}</option>`).join('');
-    $('#attSessionLabel').hidden=sessions.length<2;$('#attSessionLabel').style.display=sessions.length<2?'none':'';
-    fillAttendanceSession();
+    showShifts(sessions);
     $('#attCancelEdit').hidden=false;$('#attCancelEdit').style.display='';
     form.elements.note.value=a.note||'';
     const submit=form.querySelector('button[type="submit"]'); if(submit)submit.textContent='Update Attendance';
@@ -427,11 +466,14 @@
     const checkIn = $('#attFormCheckIn').value;
     const checkOut = $('#attFormCheckOut').value;
     const payload = Object.fromEntries(fd.entries());
-    const indiaDateTime = v => v ? `${v}${v.length===16?':00':''}+05:30` : null;
+
     payload.employeeId=$('#attFormEmployee').value;payload.date=date;
     const work=['present','late','half-day'].includes(status);
     payload.checkIn=work?indiaDateTime(checkIn):null;payload.checkOut=work?indiaDateTime(checkOut):null;
-    if(editingAttendance){payload.editId=editingAttendance._id;payload.version=editingAttendance.updatedAt;payload.sessionIndex=Number($('#attSessionSelect').value)||0;}
+    if(editingAttendance){payload.editId=editingAttendance._id;payload.version=editingAttendance.updatedAt;}
+    if(work&&!$('#shiftEditor').hidden){
+      payload.shifts=$$('#shiftRows .shift-row').map(readShift);
+    }
     try {
       await api('/api/workspace-admin/attendance', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload) });
       note('Attendance saved successfully.', true);
@@ -866,7 +908,12 @@
     
     
     $('#attendanceForm')?.addEventListener('submit', saveAttendance);
-    $('#attSessionSelect')?.addEventListener('change',fillAttendanceSession);
+    $('#shiftRows').addEventListener('input',updateShiftTotals);
+    $('#addShift').addEventListener('click',()=>{
+      appendShift({},true);
+      updateShiftTotals();
+      $('#shiftRows .shift-row:last-child input').focus();
+    });
     $('#attCancelEdit')?.addEventListener('click',resetAttendanceEditor);
     $('#attendanceSettingsForm')?.addEventListener('submit', saveAttendanceSettings);
     $('#attRows')?.addEventListener('click', (event) => { const button=event.target.closest('[data-action]'); if(!button)return; const id=button.dataset.id; if(button.dataset.action==='edit-attendance') editAttendance(id); if(button.dataset.action==='remove-attendance') window.removeAttendance(id); });
